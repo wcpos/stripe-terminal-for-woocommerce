@@ -155,6 +155,7 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 	use Brain\Monkey\Functions;
 	use PHPUnit\Framework\TestCase;
 	use WCPOS\WooCommercePOS\StripeTerminal\Gateway;
+	use WCPOS\WooCommercePOS\StripeTerminal\Logger;
 
 	/** Test double for GatewayValidationTestDouble. */
 	class GatewayValidationTestDouble extends Gateway {
@@ -227,6 +228,7 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$_POST = array();
 			$_GET  = array();
 			$this->set_mixed_version_cache( null );
+			Logger::$logger = null;
 			Monkey\tearDown();
 			parent::tearDown();
 		}
@@ -262,6 +264,36 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 		public function test_register_gateway_registers_in_single_version_request(): void {
 			$this->set_mixed_version_cache( false );
 			$this->assertSame( array( 'X', Gateway::class ), Gateway::register_gateway( array( 'X' ) ) );
+		}
+
+		/** Register the gateway when the plugin header matches the loaded version. */
+		public function test_register_gateway_registers_when_disk_version_matches(): void {
+			Functions\expect( 'get_file_data' )->once()
+				->with( STWC_PLUGIN_DIR . 'stripe-terminal-for-woocommerce.php', \Mockery::type( 'array' ) )
+				->andReturn( array( 'Version' => STWC_VERSION ) );
+
+			$this->assertSame( array( 'X', Gateway::class ), Gateway::register_gateway( array( 'X' ) ) );
+		}
+
+		/** Skip registration when the plugin header differs from the loaded version. */
+		public function test_register_gateway_skips_when_disk_version_differs(): void {
+			Logger::$logger = \Mockery::mock()->shouldIgnoreMissing();
+			Functions\expect( 'get_file_data' )->once()
+				->with( STWC_PLUGIN_DIR . 'stripe-terminal-for-woocommerce.php', \Mockery::type( 'array' ) )
+				->andReturn( array( 'Version' => '9.9.9' ) );
+
+			$this->assertSame( array( 'X' ), Gateway::register_gateway( array( 'X' ) ) );
+		}
+
+		/** A second registration attempt reuses the mismatch without reading the header again. */
+		public function test_register_gateway_caches_disk_version_mismatch(): void {
+			Logger::$logger = \Mockery::mock()->shouldIgnoreMissing();
+			Functions\expect( 'get_file_data' )->once()
+				->with( STWC_PLUGIN_DIR . 'stripe-terminal-for-woocommerce.php', \Mockery::type( 'array' ) )
+				->andReturn( array( 'Version' => '9.9.9' ) );
+
+			$this->assertSame( array( 'X' ), Gateway::register_gateway( array( 'X' ) ) );
+			$this->assertSame( array( 'X' ), Gateway::register_gateway( array( 'X' ) ) );
 		}
 
 		/** Saved web-checkout enablement cannot expose the gateway outside POS. */
