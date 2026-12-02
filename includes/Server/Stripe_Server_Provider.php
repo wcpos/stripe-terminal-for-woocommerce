@@ -827,6 +827,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 * may hide the first attempt's intent). A dispatch counts only for the refusals Stripe documents as the
 	 * reader not taking the command; a timeout never does, since Stripe says it may be a false
 	 * negative.
+	 * Only Stripe's answer counts on create: the service skips its currency check when the account
+	 * country is unknown, so a replay may hide a live first attempt.
+	 * The service's busy error counts only when it names the other intent the reader holds, never
+	 * when the reader answers busy to the cancel after a timeout.
 	 *
 	 * @param \WP_Error $error    Service error.
 	 * @param bool      $dispatch Whether the refused request was the dispatch to the reader.
@@ -835,10 +839,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 		$data   = (array) $error->get_error_data();
 		$status = (int) ( $data['status'] ?? 0 );
 		if ( ! $dispatch ) {
-			return in_array( $status, array( 400, 402 ), true );
+			return 'stripe_error' === $error->get_error_code() && in_array( $status, array( 400, 402 ), true );
 		}
 		return $status < 500 && 429 !== $status && ( in_array( $status, array( 401, 403 ), true )
-			|| 'reader_busy' === $error->get_error_code()
+			|| ( 'reader_busy' === $error->get_error_code() && ! empty( $data['current_payment_intent_id'] ) )
 			|| in_array( $data['stripe_code'] ?? '', array( 'terminal_reader_offline', 'terminal_reader_busy', 'terminal_reader_hardware_fault', 'terminal_reader_invalid_location_for_payment', 'intent_invalid_state', 'resource_missing' ), true ) );
 	}
 

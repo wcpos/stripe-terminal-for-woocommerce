@@ -150,7 +150,7 @@ class StripeServerProviderCreateActionTest extends ServerTestCase {
 			)
 		);
 		$error    = $provider->create_reader_action( $this->row( 'CAD' ), 'tmr_test' );
-		$this->assert_provider_error( $error, 'stripe_api_error', 400 );
+		$this->assert_provider_error( $error, 'stripe_api_error' );
 		$this->assertStringContainsString( 'Currency CAD is not supported', $error->get_error_message() );
 		$this->assertCount( 1, $this->http->requests );
 		$this->assertStringEndsWith( '/account', $this->http->requests[0]['url'] );
@@ -252,6 +252,19 @@ class StripeServerProviderCreateActionTest extends ServerTestCase {
 		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
 		$this->assertCount( 7, $this->http->requests );
 		$this->assertStringEndsWith( '/payment_intents/pi_test/cancel', $this->http->requests[6]['url'] );
+	}
+
+	public function test_timed_out_dispatch_whose_reader_cancel_is_busy_keeps_502(): void {
+		$this->order();
+		$timeout = array( 'status' => 400, 'body' => array( 'error' => array( 'type' => 'invalid_request_error', 'code' => 'terminal_reader_timeout', 'message' => 'There was a timeout when sending this command to the reader.' ) ) );
+		$reader = $this->ok( array( 'id' => 'tmr_test', 'action' => null ) );
+		$provider = $this->provider( array( $this->ok( $this->intent() ), $timeout, $this->error( 'terminal_reader_busy' ), $reader, $this->ok( $this->intent() ), $this->ok( $this->intent( array( 'status' => 'canceled' ) ) ) ) );
+		$error = $provider->create_reader_action( $this->row(), 'tmr_test' );
+		$this->assert_provider_error( $error, 'stripe_api_error' );
+		$this->assertSame( 'Reader is busy processing a payment and cannot accept a retry.', $error->get_error_message() );
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 6, $this->http->requests );
+		$this->assertStringEndsWith( '/payment_intents/pi_test/cancel', $this->http->requests[5]['url'] );
 	}
 
 	/** A create Stripe did not answer may exist: Pro replays it under the same idempotency key. */
