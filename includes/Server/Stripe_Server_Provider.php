@@ -115,7 +115,8 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 				// Stripe may have accepted a create it did not answer, and an idempotency conflict on a
 				// replay means the intent exists under this row's key (a retry on another reader);
 				// Pro replays the row under the same key, so it must stay pending, never be dropped.
-				return self::unanswered( $intent ) || self::idempotency_conflict( $intent ) ? $this->indeterminate( 'stripe_create_unanswered', $intent->get_error_message() ) : self::error( $intent );
+				// A definite refusal answers 400 so the till ends the leg and shows it; a 5xx is retried as a lost connection.
+				return self::unanswered( $intent ) || self::idempotency_conflict( $intent ) ? $this->indeterminate( 'stripe_create_unanswered', $intent->get_error_message() ) : self::error( $intent, 'stripe_api_error', self::refused( $intent, false ) ? 400 : 502 );
 			}
 			// Written BEFORE the dispatch: a warm scheduled during this request must not replace the action.
 			update_option( 'stwc_payment_dispatch_at', time(), false );
@@ -157,8 +158,9 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 				if ( is_wp_error( $reader ) && self::unanswered( $reader ) ) {
 					return $this->indeterminate( 'stripe_dispatch_unanswered', $result->get_error_message() );
 				}
-				$this->cancel_best_effort( $intent['id'] );
-				return self::error( $result );
+				$cancelled = $this->cancel_best_effort( $intent['id'] );
+				// Only a refusal whose intent Stripe confirmed cancelled can never be paid: that ends the leg with a 400.
+				return self::error( $result, 'stripe_api_error', $cancelled && self::refused( $result, true ) ? 400 : 502 );
 			}
 			return array(
 				'ref' => $intent['id'],
@@ -819,6 +821,28 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	}
 
 	/**
+	 * Whether Stripe definitely refused, so nothing it was asked to make or send exists: a 400 or
+	 * 402 (a rate limit asks for a retry with backoff; an idempotency conflict is already
+	 * indeterminate; a 401 or 403 is answered before the idempotency key is consulted, so a replay
+	 * may hide the first attempt's intent). A dispatch counts only for the refusals Stripe documents as the
+	 * reader not taking the command; a timeout never does, since Stripe says it may be a false
+	 * negative.
+	 *
+	 * @param \WP_Error $error    Service error.
+	 * @param bool      $dispatch Whether the refused request was the dispatch to the reader.
+	 */
+	private static function refused( \WP_Error $error, bool $dispatch ): bool {
+		$data   = (array) $error->get_error_data();
+		$status = (int) ( $data['status'] ?? 0 );
+		if ( ! $dispatch ) {
+			return in_array( $status, array( 400, 402 ), true );
+		}
+		return $status < 500 && 429 !== $status && ( in_array( $status, array( 401, 403 ), true )
+			|| 'reader_busy' === $error->get_error_code()
+			|| in_array( $data['stripe_code'] ?? '', array( 'terminal_reader_offline', 'terminal_reader_busy', 'terminal_reader_hardware_fault', 'terminal_reader_invalid_location_for_payment', 'intent_invalid_state', 'resource_missing' ), true ) );
+	}
+
+	/**
 	 * Whether the service got no usable answer (a transport failure, a timeout, or a Stripe 5xx)
 	 * rather than a refusal.
 	 *
@@ -842,12 +866,14 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 * Retire failed attempts so a fresh retry cannot also charge them.
 	 *
 	 * @param string $ref Intent ID.
+	 * @return bool Whether Stripe confirmed the intent cancelled.
 	 */
-	private function cancel_best_effort( string $ref ): void {
+	private function cancel_best_effort( string $ref ): bool {
 		try {
-			$this->service->cancel_payment_intent_by_id( $ref );
+			$intent = $this->service->cancel_payment_intent_by_id( $ref );
+			return is_array( $intent ) && 'canceled' === ( $intent['status'] ?? null );
 		} catch ( \Throwable $e ) { // Cleanup must not replace the original observation.
-			return;
+			return false;
 		}
 	}
 
@@ -856,9 +882,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 *
 	 * @param \WP_Error|\Throwable|string $error Service error, exception or message.
 	 * @param string                      $code  Explicit local error code.
+	 * @param int                         $status HTTP status for the caller.
 	 * @return \WP_Error Provider error.
 	 */
-	private static function error( $error, string $code = 'stripe_api_error' ): \WP_Error {
+	private static function error( $error, string $code = 'stripe_api_error', int $status = 502 ): \WP_Error {
 		if ( $error instanceof \WP_Error ) {
 			$code    = $error->get_error_data()['stripe_code'] ?? $code;
 			$message = $error->get_error_message();
@@ -872,7 +899,7 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 			'wcpos_provider_error',
 			$message,
 			array(
-				'status' => 502,
+				'status' => $status,
 				'detail' => array(
 					'code' => $code,
 					'message' => $message,
