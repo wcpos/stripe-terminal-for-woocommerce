@@ -23,4 +23,6 @@ jobs:
     uses: wcpos/.github/.github/workflows/review-gate.yml@78baef77ab021e04519baea227c2a9d44c77f194 # wcpos/.github main, 2026-10-23 (#25: the event lane reports without failing)
     with:
       publish: false
-      pr: ${{ inputs.pr || 0 }}
+      # workflow_dispatch hands a `number` input over as a string, which the reusable workflow's
+      # typed input rejects at validation ("Unexpected value"), so a manual run never starts.
+      pr: ${{ fromJSON(inputs.pr || 0) }}
