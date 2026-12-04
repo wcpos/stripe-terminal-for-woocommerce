@@ -265,6 +265,11 @@ class TipReconcilerTest extends TestCase {
 	 * confirmed, which invites the cashier to take the payment again.
 	 */
 	public function test_order_pay_status_check_with_tip_claim_held_reports_processing(): void {
+		Functions\when( 'get_option' )->alias(
+			function ( $name ) {
+				return 'home' === $name ? 'https://store.test' : array();
+			}
+		);
 		list( $order, $state ) = $this->tip_order( 10.00 );
 		$state->meta['_stripe_terminal_payment_intent_id'] = 'pi_busy_tip';
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );

@@ -272,7 +272,11 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 
 			$test = $this;
 			Functions\when( '__' )->returnArg();
-			Functions\when( 'get_option' )->justReturn( array() );
+			Functions\when( 'get_option' )->alias(
+				function ( $name ) {
+					return 'home' === $name ? 'https://store.test' : array();
+				}
+			);
 			Functions\when( 'wp_generate_uuid4' )->alias(
 				function () {
 					static $n = 0;
@@ -680,6 +684,9 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$time    = time();
 			Functions\when( 'get_option' )->alias(
 				function ( $name, $fallback = false ) use ( $secret ) {
+					if ( 'home' === $name ) {
+						return 'https://store.test';
+					}
 					return 'woocommerce_stripe_terminal_for_woocommerce_settings' === $name ? array( 'webhook_secret' => $secret ) : array();
 				}
 			);
