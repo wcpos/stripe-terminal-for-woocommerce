@@ -13,6 +13,7 @@ use Brain\Monkey;
 use Brain\Monkey\Functions;
 use PHPUnit\Framework\TestCase;
 use WCPOS\WooCommercePOS\StripeTerminal\AjaxHandler;
+use WCPOS\WooCommercePOS\StripeTerminal\Logger;
 
 /**
  * Sentinel thrown by the wp_send_json_error stub.
@@ -70,8 +71,7 @@ class AjaxHandlerTest extends TestCase {
 				'add_action'          => true,
 				'update_option'       => true,
 				'get_option'          => function () {
-					// Return empty settings so init_stripe_service() never
-					// finds an API key — the service stays null.
+					// Handlers that initialize the service will find no API key.
 					return array();
 				},
 					'absint'              => function ( $val ) {
@@ -452,6 +452,66 @@ class AjaxHandlerTest extends TestCase {
 	// -------------------------------------------------------------------
 	// Service-not-initialized checks
 	// -------------------------------------------------------------------
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_constructing_the_handler_without_a_key_logs_nothing(): void {
+		Logger::$logger    = null;
+		Logger::$log_level = null;
+		\Mockery::mock( 'alias:WC_Logger' );
+		$wc_logger = \Mockery::mock();
+		$wc_logger->shouldReceive( 'log' )->never();
+		Functions\when( 'wc_get_logger' )->justReturn( $wc_logger );
+
+		new AjaxHandler();
+
+		$this->addToAssertionCount( \Mockery::getContainer()->mockery_getExpectationCount() );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_handler_without_a_key_logs_the_missing_key_once_and_returns_its_error(): void {
+		Logger::$logger    = null;
+		Logger::$log_level = null;
+		\Mockery::mock( 'alias:WC_Logger' );
+		$wc_logger = \Mockery::mock();
+		$wc_logger->shouldReceive( 'log' )->once()->with( 'info', 'Stripe Terminal AJAX - No API key found in settings', array( 'source' => Logger::WC_LOG_FILENAME ) );
+		Functions\when( 'wc_get_logger' )->justReturn( $wc_logger );
+
+		$error = $this->call_and_capture_error( 'get_reader_status' );
+		$this->assertSame( 'Stripe service not initialized - check API key configuration', $error );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_an_injected_service_is_used_without_reading_settings_or_logging(): void {
+		Logger::$logger    = null;
+		Logger::$log_level = null;
+		\Mockery::mock( 'alias:WC_Logger' );
+		$wc_logger = \Mockery::mock();
+		$wc_logger->shouldReceive( 'log' )->never();
+		Functions\when( 'wc_get_logger' )->justReturn( $wc_logger );
+
+		$mock_service = \Mockery::mock( \WCPOS\WooCommercePOS\StripeTerminal\StripeTerminalService::class );
+		$mock_service->shouldReceive( 'get_reader_status' )->once()->with( 'tmr_test_123' )
+			->andReturn( array( 'id' => 'tmr_test_123', 'status' => 'online' ) );
+		$handler = new AjaxHandler( $mock_service );
+
+		$_POST = array(
+			'nonce'     => 'test_nonce',
+			'reader_id' => 'tmr_test_123',
+		);
+		Functions\when( 'current_user_can' )->justReturn( true );
+		$handler->get_reader_status();
+
+		$this->addToAssertionCount( \Mockery::getContainer()->mockery_getExpectationCount() );
+	}
 
 	public function test_get_reader_status_fails_without_service(): void {
 		$error = $this->call_and_capture_error( 'get_reader_status' );
