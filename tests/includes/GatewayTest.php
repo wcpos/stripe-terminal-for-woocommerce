@@ -905,6 +905,57 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			Gateway::maybe_redirect_paid_order_submission();
 		}
 
+		/**
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
+		 */
+		public function test_is_available_keeps_a_refused_live_gateway_on_the_till(): void {
+			$logger = \Mockery::mock( 'alias:WC_Logger' );
+			$logger->shouldNotReceive( 'log' );
+			Functions\when( 'wc_get_logger' )->justReturn( $logger );
+			Functions\when( 'wcpos_request' )->justReturn( true );
+			$gateway = ( new \ReflectionClass( Gateway::class ) )->newInstanceWithoutConstructor();
+			foreach ( array( 'sk_live_xyz789', '' ) as $secret_key ) {
+				$settings = array( 'test_mode' => 'no', 'secret_key' => $secret_key );
+				Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://store.test' : $settings );
+				$this->assertSame( '' !== $secret_key, $gateway->is_available() );
+			}
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
+		 */
+		public function test_process_payment_refuses_an_http_live_store_with_the_refusal_notice(): void {
+			Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://store.test' : array( 'test_mode' => 'no', 'secret_key' => 'sk_live_xyz789' ) );
+			Functions\when( '__' )->returnArg();
+			$message = 'Stripe Terminal live mode needs an HTTPS site address';
+			$logger = \Mockery::mock( 'alias:WC_Logger' );
+			$logger->shouldReceive( 'log' )->once()->with( 'warning', 'Stripe Terminal payment refused: ' . $message, array( 'source' => Logger::WC_LOG_FILENAME ) );
+			Functions\when( 'wc_get_logger' )->justReturn( $logger );
+			$order = \Mockery::mock( \WC_Order::class );
+			$order->shouldReceive( 'is_paid' )->andReturn( false );
+			$order->shouldReceive( 'get_meta' )->with( '_stripe_terminal_payment_intent_id' )->andReturn( '' );
+			Functions\when( 'wc_get_order' )->justReturn( $order );
+			Functions\expect( 'wc_add_notice' )->once()->with( 'Payment error: ' . $message, 'error' );
+			$this->assertSame( array( 'result' => 'failure' ), $this->make_refund_gateway( null )->process_payment( 42 ) );
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
+		 */
+		public function test_process_refund_refuses_an_http_live_store(): void {
+			Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://store.test' : array( 'test_mode' => 'no', 'secret_key' => 'sk_live_xyz789' ) );
+			Functions\when( '__' )->returnArg();
+			Functions\when( 'wc_get_order' )->justReturn( $this->mock_refund_order( array( '_stripe_terminal_charge_id' => 'ch_test' ) ) );
+			$service = \Mockery::mock( 'overload:' . \WCPOS\WooCommercePOS\StripeTerminal\StripeTerminalService::class );
+			$service->shouldNotReceive( '__construct', 'refund_payment' );
+			$result = $this->make_refund_gateway( $service )->process_refund( 42, 5.0 );
+			$this->assertInstanceOf( \WP_Error::class, $result );
+			$this->assertSame( 'Stripe Terminal live mode needs an HTTPS site address', $result->get_error_message() );
+		}
+
 		public function test_enforce_https_keeps_an_https_site_live_on_a_non_ssl_request(): void {
 			$settings = array( 'test_mode' => 'no', 'secret_key' => 'sk_live_xyz789' );
 			Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'https://shop.example' : $settings );

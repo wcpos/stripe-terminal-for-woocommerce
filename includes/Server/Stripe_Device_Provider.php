@@ -142,7 +142,7 @@ class Stripe_Device_Provider extends \WCPOS\WooCommercePOSPro\Payments\Device\Ab
 	 * @param string $ref Intent ID.
 	 */
 	public function fetch( string $ref ) {
-		$refusal = Settings::refuse_live_mode( 'device fetch' );
+		$refusal = Settings::refuse_live_mode( 'device fetch', 502 );
 		if ( $refusal ) {
 			return $refusal;
 		}
@@ -169,7 +169,7 @@ class Stripe_Device_Provider extends \WCPOS\WooCommercePOSPro\Payments\Device\Ab
 	 * @param string $ref Intent ID.
 	 */
 	public function cancel( string $ref ) {
-		$refusal = Settings::refuse_live_mode( 'device cancel' );
+		$refusal = Settings::refuse_live_mode( 'device cancel', 502 );
 		if ( $refusal ) {
 			return $refusal;
 		}

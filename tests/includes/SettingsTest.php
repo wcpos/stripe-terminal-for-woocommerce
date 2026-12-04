@@ -83,6 +83,19 @@ class SettingsTest extends TestCase {
 		$this->assertNull( Settings::refuse_live_mode( 'x' ) );
 	}
 
+	public function test_https_site_with_an_uppercase_scheme_is_https(): void {
+		$settings = array( 'test_mode' => 'no', 'secret_key' => 'sk_live_xyz789' );
+		Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'HTTPS://STORE.TEST' : $settings );
+		$this->assertFalse( Settings::live_mode_refused() );
+		$this->assertSame( 'sk_live_xyz789', Settings::get_api_key() );
+	}
+
+	public function test_refusing_live_mode_carries_the_given_status(): void {
+		Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://store.test' : array( 'test_mode' => 'no' ) );
+		Functions\when( '__' )->returnArg();
+		$this->assertSame( 502, Settings::refuse_live_mode( 'x', 502 )->get_error_data()['status'] );
+	}
+
 	public function test_http_site_in_live_mode_returns_no_key_and_never_the_test_key(): void {
 		$settings = array( 'test_mode' => 'no', 'secret_key' => 'sk_live_xyz789', 'test_secret_key' => 'sk_test_abc123' );
 		Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://shop.example' : $settings );

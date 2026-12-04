@@ -299,7 +299,10 @@ class Gateway extends WC_Payment_Gateway {
 	 */
 	public function is_available() {
 		if ( empty( $this->api_key ) ) {
-			return false;
+			$secret_key = Settings::get_gateway_settings()['secret_key'] ?? '';
+			if ( ! is_string( $secret_key ) || '' === $secret_key || ! Settings::live_mode_refused() ) {
+				return false;
+			}
 		}
 		if ( \function_exists( 'wcpos_request' ) && wcpos_request() ) {
 			return true;
@@ -566,6 +569,12 @@ class Gateway extends WC_Payment_Gateway {
 		if ( $this->uses_pro_panel() || Legacy_Adoption::is_adopted( (string) $order->get_meta( '_stripe_terminal_payment_intent_id' ) ) ) {
 			// Pro's panel, or an attempt Pro adopted on upgrade: Pro reads the ledger and answers.
 			return wcpos_pro_order_pay_process( $order );
+		}
+
+		$refusal = Settings::refuse_live_mode( 'payment' );
+		if ( $refusal ) {
+			wc_add_notice( __( 'Payment error:', 'stripe-terminal-for-woocommerce' ) . ' ' . $refusal->get_error_message(), 'error' );
+			return array( 'result' => 'failure' );
 		}
 
 			// Check for Stripe Terminal payment metadata.
@@ -1129,7 +1138,7 @@ class Gateway extends WC_Payment_Gateway {
 				'admin_notices',
 				function (): void {
 					echo '<div class="notice notice-warning">
-					<p><span style="font-weight: bold; margin-right: 5px;">⚠</span>' . esc_html__( 'Stripe Terminal live mode needs an HTTPS site address, so live payments are refused. Change the WordPress Address and Site Address to https:// under Settings > General. Test Mode has not been turned on.', 'stripe-terminal-for-woocommerce' ) . '</p>
+					<p><span style="font-weight: bold; margin-right: 5px;">⚠</span>' . esc_html__( 'Stripe Terminal live mode needs an HTTPS site address, so live payments are refused. Change the WordPress Address and Site Address to https:// under Settings > General, then save the Stripe Terminal settings again. Test Mode has not been turned on.', 'stripe-terminal-for-woocommerce' ) . '</p>
 				</div>';
 				}
 			);

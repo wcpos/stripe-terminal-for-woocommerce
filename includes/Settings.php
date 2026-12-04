@@ -75,13 +75,14 @@ class Settings {
 	 * Report a refused live request.
 	 *
 	 * @param string $context Entry point requesting Stripe access.
+	 * @param int    $status  HTTP status returned on refusal.
 	 */
-	public static function refuse_live_mode( string $context ): ?\WP_Error {
+	public static function refuse_live_mode( string $context, int $status = 400 ): ?\WP_Error {
 		if ( ! self::live_mode_refused() ) {
 			return null;
 		}
 		Logger::log( 'Stripe Terminal ' . $context . ' refused: ' . self::live_mode_refused_message(), 'warning' );
-		return new \WP_Error( 'stripe_live_mode_needs_https', self::live_mode_refused_message(), array( 'status' => 400 ) );
+		return new \WP_Error( 'stripe_live_mode_needs_https', self::live_mode_refused_message(), array( 'status' => $status ) );
 	}
 
 	/** Retrieve only the POS route secret for the current mode. */
