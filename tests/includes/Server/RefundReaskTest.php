@@ -2,6 +2,7 @@
 namespace WCPOS\WooCommercePOS\StripeTerminal\Tests\Server;
 
 use Mockery;
+use WCPOS\WooCommercePOS\StripeTerminal\Logger;
 use WCPOS\WooCommercePOS\StripeTerminal\Server\Refund_Reask;
 use WCPOS\WooCommercePOS\StripeTerminal\Tests\StripeHttpClientFake;
 
@@ -183,6 +184,23 @@ class RefundReaskTest extends ServerTestCase {
 		$this->orders = array();
 
 		Refund_Reask::run( $this->request() );
+
+		$this->assertCount( 0, $this->http->requests );
+		$this->assertCount( 0, $this->scheduled );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_live_re_ask_on_an_http_live_store_logs_the_refusal_and_sends_nothing(): void {
+		$this->stripe( array() );
+		$this->options['home'] = 'http://store.test';
+		$this->options['woocommerce_stripe_terminal_for_woocommerce_settings']['test_mode'] = 'no';
+		$this->logger = Mockery::mock( 'alias:WC_Logger' );
+		$this->logger->shouldReceive( 'log' )->once()->with( 'warning', 'Stripe Terminal refund re-ask refused: Stripe Terminal live mode needs an HTTPS site address', array( 'source' => Logger::WC_LOG_FILENAME ) );
+
+		Refund_Reask::run( $this->request( array( 'mode' => 'live' ) ) );
 
 		$this->assertCount( 0, $this->http->requests );
 		$this->assertCount( 0, $this->scheduled );

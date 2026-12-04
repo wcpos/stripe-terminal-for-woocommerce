@@ -67,7 +67,7 @@ class Stripe_Device_Provider extends \WCPOS\WooCommercePOSPro\Payments\Device\Ab
 			),
 			'provider_data' => array(
 				'location_id'   => '' !== $location ? $location : null,
-				'location_name' => '' !== $location ? $this->service->get_location_display_name( $location ) : null,
+				'location_name' => '' !== $location && ! Settings::live_mode_refused() ? $this->service->get_location_display_name( $location ) : null,
 				'test_mode'     => Settings::is_test_mode(),
 			),
 		);
@@ -80,6 +80,10 @@ class Stripe_Device_Provider extends \WCPOS\WooCommercePOSPro\Payments\Device\Ab
 	 * @param array               $context Device context.
 	 */
 	public function bootstrap( \WC_Payment_Gateway $gateway, array $context ) {
+		$refusal = Settings::refuse_live_mode( 'device bootstrap' );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		$location = Settings::get_wcpos_location();
 		if ( '' === $location ) {
 			return new \WP_Error( 'stripe_location_missing', __( 'Select a Terminal location in the Stripe Terminal settings before connecting a mobile reader.', 'stripe-terminal-for-woocommerce' ), array( 'status' => 409 ) );
@@ -105,6 +109,10 @@ class Stripe_Device_Provider extends \WCPOS\WooCommercePOSPro\Payments\Device\Ab
 	 * @param array $context Device context.
 	 */
 	public function create_intent( array $row, array $context ) {
+		$refusal = Settings::refuse_live_mode( 'device create_intent' );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		$intent = $this->service->create_server_payment_intent(
 			CurrencyConverter::convert_to_stripe_amount( $row['amount'], $row['currency'] ),
 			strtolower( $row['currency'] ),
@@ -134,6 +142,10 @@ class Stripe_Device_Provider extends \WCPOS\WooCommercePOSPro\Payments\Device\Ab
 	 * @param string $ref Intent ID.
 	 */
 	public function fetch( string $ref ) {
+		$refusal = Settings::refuse_live_mode( 'device fetch', 502 );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		$intent = $this->service->retrieve_payment_intent( $ref );
 		if ( is_wp_error( $intent ) ) {
 			return $intent;
@@ -157,6 +169,10 @@ class Stripe_Device_Provider extends \WCPOS\WooCommercePOSPro\Payments\Device\Ab
 	 * @param string $ref Intent ID.
 	 */
 	public function cancel( string $ref ) {
+		$refusal = Settings::refuse_live_mode( 'device cancel', 502 );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		$result = $this->service->cancel_payment_intent_by_id( $ref );
 		return is_wp_error( $result ) ? $result : 'final';
 	}
@@ -169,11 +185,14 @@ class Stripe_Device_Provider extends \WCPOS\WooCommercePOSPro\Payments\Device\Ab
 	 * @param string $amount Decimal major units.
 	 */
 	public function refund( array $row, int $refund_id, string $amount ) {
-		$service = $this->service;
 		$mode    = $row['provider_refs']['stripe_mode'] ?? null;
+		$refusal = 'test' !== $mode ? Settings::refuse_live_mode( 'device refund' ) : null;
+		if ( $refusal ) {
+			return $refusal;
+		}
+		$service = $this->service;
 		if ( null !== $mode ) {
-			$settings = Settings::get_gateway_settings();
-			$service  = new StripeTerminalService( $settings[ 'test' === $mode ? 'test_secret_key' : 'secret_key' ] ?? '' );
+			$service = new StripeTerminalService( Settings::get_api_key_for_mode( (string) $mode ) );
 		}
 		return ( new Stripe_Server_Provider( $service ) )->refund( $row, $refund_id, $amount );
 	}
