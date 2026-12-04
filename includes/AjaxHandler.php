@@ -28,12 +28,8 @@ class AjaxHandler {
 	 * @param StripeTerminalService|null $stripe_service Optional pre-built service (useful for testing).
 	 */
 	public function __construct( ?StripeTerminalService $stripe_service = null ) {
-		// Use injected service or initialize from settings.
-		if ( $stripe_service ) {
-			$this->stripe_service = $stripe_service;
-		} else {
-			$this->init_stripe_service();
-		}
+		// Use the injected service or build it on first use by a handler.
+		$this->stripe_service = $stripe_service;
 
 		// Payment intent creation.
 		add_action( 'wp_ajax_stripe_terminal_create_payment_intent', array( $this, 'create_payment_intent' ) );
@@ -125,6 +121,7 @@ class AjaxHandler {
 			$amount = Utils\CurrencyConverter::convert_to_stripe_amount( $order->get_total(), $order->get_currency() );
 
 			// Check if service is initialized.
+			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
 				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
 
@@ -253,6 +250,7 @@ class AjaxHandler {
 			}
 
 			// Check if service is initialized.
+			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
 				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
 
@@ -320,6 +318,7 @@ class AjaxHandler {
 			}
 
 			// Check if service is initialized.
+			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
 				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
 
@@ -370,6 +369,7 @@ class AjaxHandler {
 	public function get_reader_status(): void {
 		try {
 			// Check if service is initialized.
+			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
 				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
 
@@ -434,6 +434,7 @@ class AjaxHandler {
 
 		try {
 			// Check if service is initialized.
+			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
 				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
 
@@ -492,6 +493,7 @@ class AjaxHandler {
 			}
 
 			// Check if service is initialized.
+			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
 				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
 
@@ -559,6 +561,7 @@ class AjaxHandler {
 				return;
 			}
 
+			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
 				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
 
@@ -621,6 +624,9 @@ class AjaxHandler {
 			$payment_intent_status = null;
 			$last_payment_error    = null;
 
+			if ( ! empty( $payment_intent_id ) ) {
+				$this->init_stripe_service();
+			}
 			if ( ! empty( $payment_intent_id ) && $this->stripe_service ) {
 				try {
 					\Stripe\Stripe::setApiKey( $this->stripe_service->get_api_key() );
@@ -869,6 +875,7 @@ class AjaxHandler {
 				return;
 			}
 
+			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
 				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
 				return;
@@ -954,6 +961,7 @@ class AjaxHandler {
 				return;
 			}
 
+			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
 				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
 				return;
@@ -1004,6 +1012,10 @@ class AjaxHandler {
 	 * @return StripeTerminalService|WP_Error The service instance or error.
 	 */
 	private function init_stripe_service() {
+		if ( $this->stripe_service ) {
+			return $this->stripe_service;
+		}
+
 		// Get the API key from the gateway settings.
 		$settings  = get_option( 'woocommerce_stripe_terminal_for_woocommerce_settings', array() );
 		$test_mode = $settings['test_mode'] ?? 'no';
