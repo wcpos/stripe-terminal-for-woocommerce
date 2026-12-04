@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.2
+
+### Fixed
+
+- On some hosts the plugin could switch a live store to Test Mode by itself when an admin page loaded without HTTPS, and nothing was logged. It no longer changes the mode. If the site address is not https://, live payments are refused with the message "Stripe Terminal live mode needs an HTTPS site address" and a line in the WooCommerce log. If Test Mode was turned on without you, untick it and save. A store behind a proxy whose WordPress Address still says http:// must change it to https:// before taking live payments. (#241)
+- The WooCommerce log no longer fills with "No API key found in settings" on every request when the current mode has no key. The line is logged only when a Stripe action is attempted. (#239)
+- When Stripe definitely refuses to start a smart-reader payment (for example, the reader is offline or busy with another payment), the till now shows Stripe's message straight away. Before, it showed "Can't reach the store" and kept retrying for five minutes. A payment that may still be live on the reader is handled as before. (#235)
+
+### Changed
+
+- The reader actions behind the order-pay page are tied to the order on screen: Cancel and Confirm act only on a payment Stripe has recorded for that order, Cancel clears a reader only when it is working on that same payment, and reading a reader's status without an order needs the store-management permission. Nothing changes for cashiers. (#229)
+
 ## 2.0.1
 
 ### Changed
