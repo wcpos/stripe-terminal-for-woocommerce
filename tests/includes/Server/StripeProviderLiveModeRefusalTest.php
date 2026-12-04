@@ -54,6 +54,36 @@ class StripeProviderLiveModeRefusalTest extends ServerTestCase {
 		}
 	}
 
+	public static function refund_paths(): array {
+		return array(
+			'server refund'       => array( Stripe_Server_Provider::class, 'refund', array( 7, '5.00' ) ),
+			'server fetch_refund' => array( Stripe_Server_Provider::class, 'fetch_refund', array( array( 'id' => 7, 'provider_ref' => 're_test' ) ) ),
+			'device refund'       => array( Stripe_Device_Provider::class, 'refund', array( 7, '5.00' ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider refund_paths
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_test_mode_refund_is_not_refused_on_an_http_live_site( string $class, string $method, array $args ): void {
+		$this->options['home'] = 'http://store.test';
+		$this->options['woocommerce_stripe_terminal_for_woocommerce_settings'] = array( 'test_mode' => 'no', 'test_secret_key' => 'sk_test_fake' );
+		$logger = \Mockery::mock( 'alias:WC_Logger' );
+		$logger->shouldNotReceive( 'log' );
+		Functions\when( 'wc_get_logger' )->justReturn( $logger );
+		$service = \Mockery::mock( 'overload:' . StripeTerminalService::class );
+		$service->shouldReceive( 'refund_payment', 'retrieve_refund' )->andReturn( array( 'id' => 're_test', 'status' => 'succeeded', 'payment_intent' => 'pi_test' ) );
+		$row = $this->row();
+		$row['provider_refs']['stripe_mode'] = 'test';
+		$result = ( new $class( $service ) )->$method( $row, ...$args );
+		$this->assertNotSame( 'stripe_live_mode_needs_https', is_wp_error( $result ) ? $result->get_error_code() : null );
+		if ( is_wp_error( $result ) ) {
+			$this->assertNotSame( 'stripe_live_mode_needs_https', $result->get_error_data()['detail']['code'] ?? null );
+		}
+	}
+
 	public function test_provider_entry_point_is_not_refused_on_an_https_live_site(): void {
 		$this->options['home'] = 'https://store.test';
 		$this->options['woocommerce_stripe_terminal_for_woocommerce_settings']['test_mode'] = 'no';

@@ -185,12 +185,12 @@ class Stripe_Device_Provider extends \WCPOS\WooCommercePOSPro\Payments\Device\Ab
 	 * @param string $amount Decimal major units.
 	 */
 	public function refund( array $row, int $refund_id, string $amount ) {
-		$refusal = Settings::refuse_live_mode( 'device refund' );
+		$mode    = $row['provider_refs']['stripe_mode'] ?? null;
+		$refusal = 'test' !== $mode ? Settings::refuse_live_mode( 'device refund' ) : null;
 		if ( $refusal ) {
 			return $refusal;
 		}
 		$service = $this->service;
-		$mode    = $row['provider_refs']['stripe_mode'] ?? null;
 		if ( null !== $mode ) {
 			$service = new StripeTerminalService( Settings::get_api_key_for_mode( (string) $mode ) );
 		}

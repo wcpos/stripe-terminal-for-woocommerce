@@ -372,7 +372,7 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 * @param string $amount Decimal major units.
 	 */
 	public function refund( array $row, int $refund_id, string $amount ) {
-		$refusal = Settings::refuse_live_mode( 'server refund' );
+		$refusal = 'test' !== self::recorded_mode( $row, $refund_id ) ? Settings::refuse_live_mode( 'server refund' ) : null;
 		if ( $refusal ) {
 			return self::error( $refusal, 'stripe_live_mode_needs_https', (int) $refusal->get_error_data()['status'] );
 		}
@@ -471,7 +471,7 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 * @return array|\WP_Error Status and reference, or an error that keeps the question open.
 	 */
 	public function fetch_refund( array $row, array $allocation ) {
-		$refusal = Settings::refuse_live_mode( 'server fetch_refund', 502 );
+		$refusal = 'test' !== self::recorded_mode( $row, (int) ( $allocation['id'] ?? 0 ) ) ? Settings::refuse_live_mode( 'server fetch_refund', 502 ) : null;
 		if ( $refusal ) {
 			return self::error( $refusal, 'stripe_live_mode_needs_https', (int) $refusal->get_error_data()['status'] );
 		}

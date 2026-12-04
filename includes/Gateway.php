@@ -698,14 +698,14 @@ class Gateway extends WC_Payment_Gateway {
 			}
 		}
 
-		$refusal = Settings::refuse_live_mode( 'refund' );
+		$livemode = $order->get_meta( '_stripe_terminal_livemode' );
+		$refusal  = 'no' !== $livemode ? Settings::refuse_live_mode( 'refund' ) : null;
 		if ( $refusal ) {
 			return $refusal;
 		}
 		// Refund with the key matching the mode the order was paid in, scoped to
 		// this call so the gateway instance keeps its configured-mode service.
 		$stripe_service = $this->stripe_service;
-		$livemode       = $order->get_meta( '_stripe_terminal_livemode' );
 		if ( '' !== $livemode ) {
 			$order_used_test_mode = 'no' === $livemode;
 			if ( $order_used_test_mode !== $this->test_mode ) {
