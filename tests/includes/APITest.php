@@ -40,6 +40,7 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 		protected function setUp(): void {
 			parent::setUp();
 			Monkey\setUp();
+			Functions\when( 'get_option' )->alias( fn( $key, $fallback = array() ) => 'home' === $key ? 'https://store.test' : $fallback );
 			$GLOBALS['stwc_payment_id_for_action'] = array();
 			$this->previous_wpdb = $GLOBALS['wpdb'] ?? null;
 		}
@@ -346,6 +347,25 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			}
 
 			$this->assertNull( $method->invoke( $api, $charge ) );
+		}
+
+		public function test_rest_permission_answers_the_refusal_on_an_http_live_site(): void {
+			Functions\when( 'current_user_can' )->justReturn( true );
+			Functions\when( '__' )->returnArg();
+			Functions\when( 'rest_authorization_required_code' )->justReturn( 403 );
+			Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://shop.example' : array( 'test_mode' => 'no' ) );
+			Functions\when( 'is_ssl' )->justReturn( true );
+			$api = ( new \ReflectionClass( API::class ) )->newInstanceWithoutConstructor();
+			$result = $api->can_manage_terminal();
+			$this->assertInstanceOf( \WP_Error::class, $result );
+			$this->assertSame( 'stripe_live_mode_needs_https', $result->get_error_code() );
+			Functions\when( 'current_user_can' )->justReturn( false );
+			$this->assertSame( 'rest_forbidden', $api->can_manage_terminal()->get_error_code() );
+			Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'https://shop.example' : array( 'test_mode' => 'no' ) );
+			Functions\when( 'is_ssl' )->justReturn( false );
+			$this->assertSame( 'rest_forbidden', $api->can_manage_terminal()->get_error_code() );
+			Functions\when( 'current_user_can' )->justReturn( true );
+			$this->assertTrue( $api->can_manage_terminal() );
 		}
 
 		public function test_permission_callbacks_reject_users_without_capability(): void {

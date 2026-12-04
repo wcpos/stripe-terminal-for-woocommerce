@@ -64,6 +64,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 
 	/** {@inheritDoc} */
 	public function list_readers() {
+		$refusal = Settings::refuse_live_mode( 'server list_readers' );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		try {
 			$response = $this->service->list_all_readers();
 			if ( is_wp_error( $response ) ) {
@@ -94,6 +98,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 * @param string $reader_id Selected reader.
 	 */
 	public function create_reader_action( array $row, string $reader_id ) {
+		$refusal = Settings::refuse_live_mode( 'server create_reader_action' );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		try {
 			$order = wc_get_order( (int) $row['order_id'] );
 			if ( ! $order ) {
@@ -180,6 +188,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 * @param string $ref Intent ID.
 	 */
 	public function fetch( string $ref ) {
+		$refusal = Settings::refuse_live_mode( 'server fetch' );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		try {
 			$intent = $this->service->retrieve_payment_intent( $ref );
 			if ( is_wp_error( $intent ) ) {
@@ -280,6 +292,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 * @param string $ref Intent ID.
 	 */
 	public function cancel( string $ref ) {
+		$refusal = Settings::refuse_live_mode( 'server cancel' );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		try {
 			$intent = $this->service->retrieve_payment_intent( $ref );
 			if ( is_wp_error( $intent ) ) {
@@ -336,6 +352,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 * @param string $ref Intent ID.
 	 */
 	public function capture( string $ref ) {
+		$refusal = Settings::refuse_live_mode( 'server capture' );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		try {
 			$result = $this->service->capture_payment_intent( $ref );
 			return is_wp_error( $result ) ? self::error( $result ) : self::normalize( $result, null );
@@ -352,6 +372,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 * @param string $amount Decimal major units.
 	 */
 	public function refund( array $row, int $refund_id, string $amount ) {
+		$refusal = Settings::refuse_live_mode( 'server refund' );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		try {
 			$ref = self::payment_of( $row );
 			if ( '' === $ref ) {
@@ -447,6 +471,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 * @return array|\WP_Error Status and reference, or an error that keeps the question open.
 	 */
 	public function fetch_refund( array $row, array $allocation ) {
+		$refusal = Settings::refuse_live_mode( 'server fetch_refund' );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		try {
 			$ref     = (string) ( $allocation['provider_ref'] ?? '' );
 			$refused = '' === $ref && '' !== self::refused_reason( (int) ( $allocation['id'] ?? 0 ) );

@@ -55,6 +55,35 @@ class Settings {
 		return 'yes' === ( self::get_gateway_settings()['test_mode'] ?? 'no' );
 	}
 
+	/** Whether the configured site address uses HTTPS. */
+	public static function site_is_https(): bool {
+		$home = get_option( 'home' );
+		return is_string( $home ) && 0 === stripos( $home, 'https://' );
+	}
+
+	/** Whether the configured site address prevents live payments. */
+	public static function live_mode_refused(): bool {
+		return ! self::is_test_mode() && ! self::site_is_https();
+	}
+
+	/** Explain why live mode is unavailable. */
+	public static function live_mode_refused_message(): string {
+		return __( 'Stripe Terminal live mode needs an HTTPS site address', 'stripe-terminal-for-woocommerce' );
+	}
+
+	/**
+	 * Report a refused live request.
+	 *
+	 * @param string $context Entry point requesting Stripe access.
+	 */
+	public static function refuse_live_mode( string $context ): ?\WP_Error {
+		if ( ! self::live_mode_refused() ) {
+			return null;
+		}
+		Logger::log( 'Stripe Terminal ' . $context . ' refused: ' . self::live_mode_refused_message(), 'warning' );
+		return new \WP_Error( 'stripe_live_mode_needs_https', self::live_mode_refused_message(), array( 'status' => 400 ) );
+	}
+
 	/** Retrieve only the POS route secret for the current mode. */
 	public static function get_pos_webhook_secret(): string {
 		$settings = self::get_gateway_settings();
@@ -76,15 +105,10 @@ class Settings {
 	}
 
 	/**
-	 * Get the Stripe Terminal API key.
+	 * Key reads are guarded and silent; refusal points log through refuse_live_mode().
 	 */
 	public static function get_api_key() {
-		$settings = self::get_gateway_settings();
-		if ( isset( $settings['test_mode'] ) && 'yes' === $settings['test_mode'] ) {
-			return $settings['test_secret_key'] ?? '';
-		}
-
-		return $settings['secret_key'] ?? '';
+		return self::get_api_key_for_mode( self::is_test_mode() ? 'test' : 'live' );
 	}
 
 	/**
@@ -96,6 +120,9 @@ class Settings {
 	 */
 	public static function get_api_key_for_mode( string $mode ): string {
 		if ( ! in_array( $mode, array( 'test', 'live' ), true ) ) {
+			return '';
+		}
+		if ( 'live' === $mode && self::live_mode_refused() ) {
 			return '';
 		}
 		return (string) ( self::get_gateway_settings()[ 'test' === $mode ? 'test_secret_key' : 'secret_key' ] ?? '' );

@@ -152,7 +152,7 @@ class API extends Abstracts\APIController {
 	 */
 	private function require_capability( string $capability ) {
 		if ( current_user_can( $capability ) ) {
-			return true;
+			return Settings::refuse_live_mode( 'REST' ) ?? true;
 		}
 
 		return new WP_Error(

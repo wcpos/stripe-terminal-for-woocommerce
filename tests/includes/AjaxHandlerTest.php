@@ -14,6 +14,7 @@ use Brain\Monkey\Functions;
 use PHPUnit\Framework\TestCase;
 use WCPOS\WooCommercePOS\StripeTerminal\AjaxHandler;
 use WCPOS\WooCommercePOS\StripeTerminal\Logger;
+use WCPOS\WooCommercePOS\StripeTerminal\StripeTerminalService;
 
 /**
  * Sentinel thrown by the wp_send_json_error stub.
@@ -70,9 +71,9 @@ class AjaxHandlerTest extends TestCase {
 			array(
 				'add_action'          => true,
 				'update_option'       => true,
-				'get_option'          => function () {
+				'get_option'          => function ( $key ) {
 					// Handlers that initialize the service will find no API key.
-					return array();
+					return 'home' === $key ? 'https://store.test' : array();
 				},
 					'absint'              => function ( $val ) {
 						return abs( (int) $val );
@@ -491,6 +492,7 @@ class AjaxHandlerTest extends TestCase {
 	 * @preserveGlobalState disabled
 	 */
 	public function test_an_injected_service_is_used_without_reading_settings_or_logging(): void {
+		Functions\expect( 'get_option' )->never();
 		Logger::$logger    = null;
 		Logger::$log_level = null;
 		\Mockery::mock( 'alias:WC_Logger' );
@@ -511,6 +513,48 @@ class AjaxHandlerTest extends TestCase {
 		$handler->get_reader_status();
 
 		$this->addToAssertionCount( \Mockery::getContainer()->mockery_getExpectationCount() );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_http_live_site_handler_answers_the_refusal_and_logs_one_warning(): void {
+		$settings = array( 'test_mode' => 'no', 'secret_key' => 'sk_live_xyz789' );
+		Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://shop.example' : $settings );
+		Functions\when( 'is_ssl' )->justReturn( true );
+		Functions\expect( 'update_option' )->never();
+		$logger = \Mockery::mock( 'alias:WC_Logger' );
+		$message = 'Stripe Terminal live mode needs an HTTPS site address';
+		$logger->shouldReceive( 'log' )->once()->with( 'warning', 'Stripe Terminal AJAX refused: ' . $message, array( 'source' => Logger::WC_LOG_FILENAME ) );
+		Functions\when( 'wc_get_logger' )->justReturn( $logger );
+		$this->assertSame( $message, $this->call_and_capture_error( 'get_reader_status' ) );
+	}
+
+	public function test_https_live_site_builds_the_service_on_a_non_ssl_request(): void {
+		$settings = array( 'test_mode' => 'no', 'secret_key' => 'sk_live_xyz789' );
+		Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'https://shop.example' : $settings );
+		Functions\when( 'is_ssl' )->justReturn( false );
+		$init = new \ReflectionMethod( AjaxHandler::class, 'init_stripe_service' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$init->setAccessible( true );
+		}
+		$service = $init->invoke( $this->handler );
+		$this->assertInstanceOf( StripeTerminalService::class, $service );
+		$this->assertSame( 'sk_live_xyz789', $service->get_api_key() );
+	}
+
+	public function test_http_test_mode_builds_the_service_with_the_test_key(): void {
+		$settings = array( 'test_mode' => 'yes', 'secret_key' => 'sk_live_xyz789', 'test_secret_key' => 'sk_test_abc123' );
+		Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://shop.example' : $settings );
+		Functions\when( 'is_ssl' )->justReturn( true );
+		$init = new \ReflectionMethod( AjaxHandler::class, 'init_stripe_service' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$init->setAccessible( true );
+		}
+		$service = $init->invoke( $this->handler );
+		$this->assertInstanceOf( StripeTerminalService::class, $service );
+		$this->assertSame( 'sk_test_abc123', $service->get_api_key() );
 	}
 
 	public function test_get_reader_status_fails_without_service(): void {

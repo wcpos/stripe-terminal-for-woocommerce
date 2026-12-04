@@ -35,6 +35,7 @@ abstract class ServerTestCase extends \PHPUnit\Framework\TestCase {
 			}
 		};
 		$this->options   = array(
+			'home' => 'https://store.test',
 			'woocommerce_stripe_terminal_for_woocommerce_settings' => array(
 				'test_mode'               => 'yes',
 				'test_pos_webhook_secret' => 'whsec_test',

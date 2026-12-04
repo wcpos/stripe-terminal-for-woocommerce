@@ -123,7 +123,7 @@ class AjaxHandler {
 			// Check if service is initialized.
 			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
-				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
+				wp_send_json_error( $this->not_ready_message( 'Stripe service not initialized - check API key configuration' ) );
 
 				return;
 			}
@@ -252,7 +252,7 @@ class AjaxHandler {
 			// Check if service is initialized.
 			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
-				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
+				wp_send_json_error( $this->not_ready_message( 'Stripe service not initialized - check API key configuration' ) );
 
 				return;
 			}
@@ -320,7 +320,7 @@ class AjaxHandler {
 			// Check if service is initialized.
 			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
-				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
+				wp_send_json_error( $this->not_ready_message( 'Stripe service not initialized - check API key configuration' ) );
 
 				return;
 			}
@@ -371,7 +371,7 @@ class AjaxHandler {
 			// Check if service is initialized.
 			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
-				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
+				wp_send_json_error( $this->not_ready_message( 'Stripe service not initialized - check API key configuration' ) );
 
 				return;
 			}
@@ -436,7 +436,7 @@ class AjaxHandler {
 			// Check if service is initialized.
 			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
-				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
+				wp_send_json_error( $this->not_ready_message( 'Stripe service not initialized - check API key configuration' ) );
 
 				return;
 			}
@@ -495,7 +495,7 @@ class AjaxHandler {
 			// Check if service is initialized.
 			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
-				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
+				wp_send_json_error( $this->not_ready_message( 'Stripe service not initialized - check API key configuration' ) );
 
 				return;
 			}
@@ -563,7 +563,7 @@ class AjaxHandler {
 
 			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
-				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
+				wp_send_json_error( $this->not_ready_message( 'Stripe service not initialized - check API key configuration' ) );
 
 				return;
 			}
@@ -807,7 +807,7 @@ class AjaxHandler {
 			// Initialize Stripe service.
 			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
-				wp_send_json_error( 'Stripe service not initialized' );
+				wp_send_json_error( $this->not_ready_message( 'Stripe service not initialized' ) );
 
 				return;
 			}
@@ -877,7 +877,7 @@ class AjaxHandler {
 
 			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
-				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
+				wp_send_json_error( $this->not_ready_message( 'Stripe service not initialized - check API key configuration' ) );
 				return;
 			}
 
@@ -963,7 +963,7 @@ class AjaxHandler {
 
 			$this->init_stripe_service();
 			if ( ! $this->stripe_service ) {
-				wp_send_json_error( 'Stripe service not initialized - check API key configuration' );
+				wp_send_json_error( $this->not_ready_message( 'Stripe service not initialized - check API key configuration' ) );
 				return;
 			}
 
@@ -1016,12 +1016,11 @@ class AjaxHandler {
 			return $this->stripe_service;
 		}
 
-		// Get the API key from the gateway settings.
-		$settings  = get_option( 'woocommerce_stripe_terminal_for_woocommerce_settings', array() );
-		$test_mode = $settings['test_mode'] ?? 'no';
-		$api_key   = 'yes' === $test_mode
-			? $settings['test_secret_key'] ?? ''
-			: $settings['secret_key'] ?? '';
+		$refusal = Settings::refuse_live_mode( 'AJAX' );
+		if ( $refusal ) {
+			return $refusal;
+		}
+		$api_key = Settings::get_api_key();
 
 		if ( empty( $api_key ) ) {
 			Logger::log( 'Stripe Terminal AJAX - No API key found in settings' );
@@ -1034,6 +1033,14 @@ class AjaxHandler {
 		return $this->stripe_service;
 	}
 
+	/**
+	 * Explain why a handler cannot use Stripe.
+	 *
+	 * @param string $fallback Message when credentials are missing.
+	 */
+	private function not_ready_message( string $fallback ): string {
+		return Settings::live_mode_refused() ? Settings::live_mode_refused_message() : $fallback;
+	}
 
 
 	/**

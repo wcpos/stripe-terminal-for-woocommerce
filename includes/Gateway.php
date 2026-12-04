@@ -63,7 +63,7 @@ class Gateway extends WC_Payment_Gateway {
 		$this->title       = $this->get_option( 'title' );
 		$this->description = $this->get_option( 'description' );
 		$this->test_mode   = 'yes' === $this->get_option( 'test_mode' );
-		$this->api_key     = $this->test_mode ? $this->get_option( 'test_secret_key' ) : $this->get_option( 'secret_key' );
+		$this->api_key     = Settings::get_api_key();
 
 		// Save settings hook.
 		add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
@@ -101,6 +101,14 @@ class Gateway extends WC_Payment_Gateway {
 	public function init_form_fields(): void {
 		$terminal_options = $this->fetch_terminal_options();
 		$connections = Settings::get_wcpos_connections();
+		$settings = Settings::get_gateway_settings();
+		$warnings = array();
+		if ( ! Settings::site_is_https() ) {
+			$warnings[] = __( 'Live mode needs an HTTPS site address.', 'stripe-terminal-for-woocommerce' );
+		}
+		if ( 'yes' === ( $settings['test_mode'] ?? 'no' ) && ! empty( $settings['secret_key'] ) ) {
+			$warnings[] = __( 'If you did not turn Test Mode on, an earlier version may have done it when a page loaded without HTTPS. Untick it and save to take live payments.', 'stripe-terminal-for-woocommerce' );
+		}
 		$this->form_fields = array(
 			'title' => array(
 				'title'       => __( 'Title', 'stripe-terminal-for-woocommerce' ),
@@ -191,7 +199,7 @@ class Gateway extends WC_Payment_Gateway {
 				'type'        => 'checkbox',
 				'label'       => __( 'Enable Test Mode', 'stripe-terminal-for-woocommerce' ),
 				'default'     => 'no',
-				'description' => ! is_ssl() ? '<span style="color: #996b00; background-color: #fcf9e8; padding: 5px 10px; border-radius: 3px; display: inline-block;"><span style="font-weight: bold; margin-right: 5px;">⚠</span>' . __( 'Test Mode is enforced when not using SSL.', 'stripe-terminal-for-woocommerce' ) . '</span>' : '',
+				'description' => $warnings ? '<span style="color: #996b00; background-color: #fcf9e8; padding: 5px 10px; border-radius: 3px; display: inline-block;"><span style="font-weight: bold; margin-right: 5px;">⚠</span>' . implode( ' ', $warnings ) . '</span>' : '',
 			),
 			'enable_moto' => array(
 				'title'       => __( 'Phone Orders (MOTO)', 'stripe-terminal-for-woocommerce' ),
@@ -232,8 +240,7 @@ class Gateway extends WC_Payment_Gateway {
 		}
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only settings screen detection.
 		$section = isset( $_GET['section'] ) ? sanitize_text_field( wp_unslash( $_GET['section'] ) ) : '';
-		$settings = Settings::get_gateway_settings();
-		$api_key  = $settings[ $test_mode ? 'test_secret_key' : 'secret_key' ] ?? '';
+		$api_key = Settings::get_api_key_for_mode( $test_mode ? 'test' : 'live' );
 		if ( Settings::GATEWAY_ID !== $section || ! $api_key ) {
 			return $options;
 		}
@@ -682,6 +689,10 @@ class Gateway extends WC_Payment_Gateway {
 			}
 		}
 
+		$refusal = Settings::refuse_live_mode( 'refund' );
+		if ( $refusal ) {
+			return $refusal;
+		}
 		// Refund with the key matching the mode the order was paid in, scoped to
 		// this call so the gateway instance keeps its configured-mode service.
 		$stripe_service = $this->stripe_service;
@@ -689,7 +700,7 @@ class Gateway extends WC_Payment_Gateway {
 		if ( '' !== $livemode ) {
 			$order_used_test_mode = 'no' === $livemode;
 			if ( $order_used_test_mode !== $this->test_mode ) {
-				$api_key        = $this->get_option( $order_used_test_mode ? 'test_secret_key' : 'secret_key' );
+				$api_key        = Settings::get_api_key_for_mode( $order_used_test_mode ? 'test' : 'live' );
 				$stripe_service = $api_key ? new StripeTerminalService( $api_key ) : null;
 			}
 		}
@@ -1113,17 +1124,15 @@ class Gateway extends WC_Payment_Gateway {
 	 * Enforce HTTPS for live mode.
 	 */
 	public function enforce_https_for_live_mode(): void {
-		if ( ! $this->test_mode && ! is_ssl() ) {
-			update_option( 'woocommerce_' . $this->id . '_settings', array_merge( $this->settings, array( 'test_mode' => 'yes' ) ) );
+		if ( Settings::live_mode_refused() ) {
 			add_action(
 				'admin_notices',
 				function (): void {
 					echo '<div class="notice notice-warning">
-					<p><span style="font-weight: bold; margin-right: 5px;">⚠</span>' . esc_html__( 'Stripe Terminal requires HTTPS for live mode. Test mode has been enabled.', 'woocommerce' ) . '</p>
+					<p><span style="font-weight: bold; margin-right: 5px;">⚠</span>' . esc_html__( 'Stripe Terminal live mode needs an HTTPS site address, so live payments are refused. Change the WordPress Address and Site Address to https:// under Settings > General. Test Mode has not been turned on.', 'stripe-terminal-for-woocommerce' ) . '</p>
 				</div>';
 				}
 			);
-			$this->test_mode = true;
 		}
 	}
 
@@ -1346,7 +1355,10 @@ class Gateway extends WC_Payment_Gateway {
 		 * @return string
 		 */
 	private function check_key_status( $mode = 'live' ) {
-		$api_key = $this->get_option( 'live' === $mode ? 'secret_key' : 'test_secret_key' );
+		if ( 'live' === $mode && Settings::live_mode_refused() ) {
+			return Settings::live_mode_refused_message();
+		}
+		$api_key = Settings::get_api_key_for_mode( 'live' === $mode ? 'live' : 'test' );
 
 		if ( empty( $api_key ) ) {
 			if ( 'test' === $mode ) {
