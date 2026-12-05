@@ -435,7 +435,7 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 			);
 			if ( is_wp_error( $result ) && ! self::unanswered( $result ) ) {
 				// Stripe refused: nothing was made, and the record may go.
-				return self::error( $result );
+				return self::error( $result, 'stripe_api_error', 502, self::answered_status( $result ) );
 			}
 			if ( is_wp_error( $result ) || empty( $result['id'] ) ) {
 				// Unanswered (the connection dropped, a Stripe 5xx), or a 200 that did not carry the
@@ -890,6 +890,21 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	}
 
 	/**
+	 * Stripe's real HTTP status on a definite refusal of the refund, or null when the error does not
+	 * prove Stripe made no refund (anything but a Stripe API error, a status outside 400-499, or a
+	 * 408, 409 or 429, which may have left a refund behind or never reached it).
+	 *
+	 * @param \WP_Error $error Service error.
+	 */
+	private static function answered_status( \WP_Error $error ): ?int {
+		$status = $error->get_error_data()['http_status'] ?? null;
+		if ( 'stripe_error' !== $error->get_error_code() || ! is_int( $status ) || $status < 400 || $status > 499 || in_array( $status, array( 408, 409, 429 ), true ) ) {
+			return null;
+		}
+		return $status;
+	}
+
+	/**
 	 * Whether Stripe refused a replayed create because the row's idempotency key already holds an
 	 * intent made with other parameters (a retry on another reader): the first dispatch may be live.
 	 *
@@ -920,9 +935,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 * @param \WP_Error|\Throwable|string $error Service error, exception or message.
 	 * @param string                      $code  Explicit local error code.
 	 * @param int                         $status HTTP status for the caller.
+	 * @param int|null                    $http_status Stripe's real HTTP status on a definite refusal, or null.
 	 * @return \WP_Error Provider error.
 	 */
-	private static function error( $error, string $code = 'stripe_api_error', int $status = 502 ): \WP_Error {
+	private static function error( $error, string $code = 'stripe_api_error', int $status = 502, ?int $http_status = null ): \WP_Error {
 		if ( $error instanceof \WP_Error ) {
 			$code    = $error->get_error_data()['stripe_code'] ?? $code;
 			$message = $error->get_error_message();
@@ -932,15 +948,19 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 		} else {
 			$message = $error;
 		}
+		$detail = array(
+			'code' => $code,
+			'message' => $message,
+		);
+		if ( null !== $http_status ) {
+			$detail['http_status'] = $http_status;
+		}
 		return new \WP_Error(
 			'wcpos_provider_error',
 			$message,
 			array(
 				'status' => $status,
-				'detail' => array(
-					'code' => $code,
-					'message' => $message,
-				),
+				'detail' => $detail,
 			)
 		);
 	}
