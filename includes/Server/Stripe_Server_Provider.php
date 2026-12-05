@@ -22,6 +22,13 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	public const REFUND_MODE_META = '_stwc_refund_mode';
 
 	/**
+	 * Stripe codes on a refund POST that carry no HTTP status: the first three are not an answer to
+	 * this request; the last four mean the customer already has the money back another way, so a
+	 * cash refund would pay twice.
+	 */
+	private const NOT_A_REFUSAL_OF_THIS_REFUND = array( 'rate_limit', 'lock_timeout', 'idempotency_key_in_use', 'charge_already_refunded', 'amount_too_large', 'charge_disputed', 'refund_disputed_payment' );
+
+	/**
 	 * Stripe transport.
 	 *
 	 * @var StripeTerminalService
@@ -890,15 +897,19 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	}
 
 	/**
-	 * Stripe's real HTTP status on a definite refusal of the refund, or null when the error does not
-	 * prove Stripe made no refund (anything but a Stripe API error, a status outside 400-499, or a
-	 * 408, 409 or 429, which may have left a refund behind or never reached it).
+	 * Stripe's real HTTP status on a definite refusal of this refund, or null when the error does not
+	 * prove Stripe looked at this request and made nothing while the customer is still unpaid: only a
+	 * Stripe API error with a 400, 402 or 404 whose code is not in NOT_A_REFUSAL_OF_THIS_REFUND.
+	 * This holds only on the first use of the refund's idempotency key: each refund() call sends a
+	 * fresh wcpos_refund_<row>_<refund_id> key, and a repeat call for the same refund id must not be
+	 * read as proof.
 	 *
 	 * @param \WP_Error $error Service error.
 	 */
 	private static function answered_status( \WP_Error $error ): ?int {
-		$status = $error->get_error_data()['http_status'] ?? null;
-		if ( 'stripe_error' !== $error->get_error_code() || ! is_int( $status ) || $status < 400 || $status > 499 || in_array( $status, array( 408, 409, 429 ), true ) ) {
+		$data   = (array) $error->get_error_data();
+		$status = $data['http_status'] ?? null;
+		if ( 'stripe_error' !== $error->get_error_code() || ! in_array( $status, array( 400, 402, 404 ), true ) || in_array( (string) ( $data['stripe_code'] ?? '' ), self::NOT_A_REFUSAL_OF_THIS_REFUND, true ) ) {
 			return null;
 		}
 		return $status;
