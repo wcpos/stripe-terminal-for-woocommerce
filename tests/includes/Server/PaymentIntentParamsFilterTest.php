@@ -200,11 +200,15 @@ class PaymentIntentParamsFilterTest extends ServerTestCase {
 	public function test_throwing_callback_falls_back(): void {
 		$this->snapshot_store();
 		$baseline = $this->send();
-		$this->filter( function () {
+		$calls = 0;
+		$this->filter( function () use ( &$calls ) {
+			++$calls;
 			throw new \TypeError( 'boom' );
 		} );
 		$this->assertSame( $baseline, $this->send() );
-		$this->assertNotContains( 'set', array_column( $this->touches, 0 ) );
+		$this->assertContains( 'set', array_column( $this->touches, 0 ) );
+		$this->assertSame( $baseline, $this->send() );
+		$this->assertSame( 1, $calls );
 	}
 
 	public function test_payment_method_options_capture_method_removed(): void {

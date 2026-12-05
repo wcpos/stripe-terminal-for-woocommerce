@@ -332,7 +332,7 @@ class StripeTerminalService {
 			return $intent->toArray();
 		} catch ( Exception $e ) {
 			if ( $e instanceof \Stripe\Exception\InvalidRequestException && ! $e instanceof \Stripe\Exception\RateLimitException && '' !== $idempotency_key && has_filter( 'stwc_server_payment_intent_params' ) ) {
-				// Stripe stores no result for a refused request (429 aside, which is retried as-is), so the next try may run the filter again.
+				// A validation refusal stores no result at Stripe, so the next try may run the filter again; a 429 is retried as-is.
 				delete_transient( self::INTENT_PARAMS_SNAPSHOT_PREFIX . md5( $idempotency_key ) );
 			}
 			return $this->handle_stripe_exception( $e, 'create_server_payment_intent_error' );
@@ -356,7 +356,6 @@ class StripeTerminalService {
 			} catch ( \Throwable $e ) {
 				Logger::log( 'stwc_server_payment_intent_params: callback threw ' . get_class( $e ) . ': ' . $e->getMessage() );
 				$filtered = $params;
-				$snapshot = null;
 			}
 			if ( ! is_array( $filtered ) ) {
 				Logger::log( 'stwc_server_payment_intent_params: ignored non-array result.' );
