@@ -33,3 +33,37 @@ Tap to Pay on iPhone also asks the merchant to sign in with an Apple ID and acce
 
 2. Using the simulator you can test various payment methods.
 <img width="631" alt="Screenshot 2024-12-25 at 7 50 14 PM" src="https://github.com/user-attachments/assets/be242993-e6df-4bbb-af48-d060e4962a1e" />
+
+### Developer hook: stwc_server_payment_intent_params
+
+Use `apply_filters( 'stwc_server_payment_intent_params', $params, $context )` to customize the PaymentIntent create request for POS 2.0 smart readers, POS 2.0 app readers and Tap to Pay, or the Legacy tab order-pay panel. Register a callback that accepts both arrays and returns the params to send to Stripe.
+
+| Context key | Value |
+| --- | --- |
+| `order_id` | Integer WooCommerce order ID, or `0` if unknown. |
+| `order` | Loaded `WC_Order` on the smart reader and legacy paths; `null` on the app path. |
+| `metadata` | The plugin's metadata before filtering. |
+| `idempotency_key` | POS ledger key, or `null` on the legacy path. Informational only; the key is not filterable. |
+| `path` | `pos_reader`, `pos_device`, or `legacy`. |
+
+The plugin preserves `amount`, `currency`, `capture_method`, and `allowed_payment_method_types`. Legacy MOTO payments carry `card` in `allowed_payment_method_types`. The plugin removes a callback-added `capture_method` on the legacy path. On all paths it removes callback-added `idempotency_key`, `transfer_data`, `application_fee_amount`, `on_behalf_of`, and any `capture_method` inside `payment_method_options`. It restores its own metadata keys (`order_id` and keys starting with `wcpos_`), removes those keys where it did not set them, and keeps other metadata. It ignores a non-array return or a callback that throws. Each change is logged.
+
+While a callback remains registered, POS replays reuse the first filtered params for the key for 24 hours, with the current protected values restored. If Stripe refuses the request as invalid, the next attempt runs the filter again; a rate-limit (429) response keeps the snapshot. The snapshot is best-effort: an object-cache flush or two simultaneous first attempts can run the callback twice, so callbacks should return the same params for the same order.
+
+```php
+add_filter(
+	'stwc_server_payment_intent_params',
+	function ( array $params, array $context ) {
+		$order       = $context['order'] ?: wc_get_order( $context['order_id'] );
+		$customer_id = $order ? $order->get_meta( '_my_stripe_customer_id' ) : '';
+		if ( $customer_id ) {
+			$params['customer']                     = $customer_id;
+			$params['setup_future_usage']           = 'off_session';
+			$params['metadata']['membership_plan'] = 'monthly';
+		}
+		return $params;
+	},
+	10,
+	2
+);
+```

@@ -140,7 +140,8 @@ class StripeDeviceProviderTest extends ServerTestCase {
 				'wcpos_transport' => $transport,
 			),
 			self::PAYMENT_ID,
-			false
+			false,
+			array( 'order_id' => 42, 'path' => 'pos_device' )
 		)->andReturn(
 			array(
 				'id' => 'pi_test',
