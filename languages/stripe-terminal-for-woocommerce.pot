@@ -9,7 +9,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-04T16:15:58+00:00\n"
+"POT-Creation-Date: 2026-12-05T20:37:50+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: stripe-terminal-for-woocommerce\n"
@@ -621,53 +621,53 @@ msgstr ""
 msgid "Order not found."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:382
+#: includes/Server/Stripe_Server_Provider.php:387
 msgid "No Stripe payment found for refund."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:407
+#: includes/Server/Stripe_Server_Provider.php:412
 msgid "Interac refunds must be run on the reader"
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:498
+#: includes/Server/Stripe_Server_Provider.php:503
 msgid "The Stripe refund carrying this allocation's reference is for another amount."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:517
+#: includes/Server/Stripe_Server_Provider.php:522
 msgid "No Stripe refund reference to read."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:526
+#: includes/Server/Stripe_Server_Provider.php:531
 msgid "Stripe answered without the refund."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:533
+#: includes/Server/Stripe_Server_Provider.php:538
 msgid "The Stripe refund belongs to another payment."
 msgstr ""
 
 #. translators: %s: test or live.
-#: includes/Server/Stripe_Server_Provider.php:640
+#: includes/Server/Stripe_Server_Provider.php:645
 #, php-format
 msgid "The refund was made in Stripe %s mode, which has no API key configured."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:672
+#: includes/Server/Stripe_Server_Provider.php:677
 msgid "POS webhook secret not configured."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:685
+#: includes/Server/Stripe_Server_Provider.php:690
 msgid "No payment intent in reader event."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:692
+#: includes/Server/Stripe_Server_Provider.php:697
 msgid "Event type not handled."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:701
+#: includes/Server/Stripe_Server_Provider.php:706
 msgid "Unknown POS payment."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:705
+#: includes/Server/Stripe_Server_Provider.php:710
 msgid "Stripe payment mode mismatch."
 msgstr ""
 
@@ -675,24 +675,24 @@ msgstr ""
 msgid "Stripe Terminal live mode needs an HTTPS site address"
 msgstr ""
 
-#: includes/StripeTerminalService.php:688
-#: includes/StripeTerminalService.php:1133
+#: includes/StripeTerminalService.php:775
+#: includes/StripeTerminalService.php:1220
 msgid "This payment is now handled by WooCommerce POS Pro; reopen the order from the POS."
 msgstr ""
 
 #. translators: 1: Payment intent ID, 2: charge ID.
-#: includes/StripeTerminalService.php:1269
+#: includes/StripeTerminalService.php:1356
 #, php-format
 msgid "Stripe Terminal payment detected via manual check. Payment Intent: %1$s, Charge: %2$s. Order ready for processing."
 msgstr ""
 
 #. translators: 1: Payment intent ID, 2: charge ID.
-#: includes/StripeTerminalService.php:1450
+#: includes/StripeTerminalService.php:1537
 #, php-format
 msgid "Stripe Terminal payment detected via webhook. Payment Intent: %1$s, Charge: %2$s. Order ready for processing."
 msgstr ""
 
-#: includes/StripeTerminalService.php:1503
+#: includes/StripeTerminalService.php:1590
 msgid "Payment failed via Stripe Terminal."
 msgstr ""
 
