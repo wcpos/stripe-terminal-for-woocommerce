@@ -122,7 +122,11 @@ class Stripe_Device_Provider extends \WCPOS\WooCommercePOSPro\Payments\Device\Ab
 				'wcpos_transport'  => (string) ( $context['transport'] ?? '' ),
 			),
 			$row['id'],
-			false
+			false,
+			array(
+				'order_id' => (int) ( $row['order_id'] ?? 0 ),
+				'path'     => 'pos_device',
+			)
 		);
 		if ( is_wp_error( $intent ) ) {
 			return $intent;

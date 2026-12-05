@@ -117,7 +117,12 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 					'wcpos_reader' => $reader_id,
 				),
 				$row['id'],
-				( 'cad' === strtolower( $row['currency'] ) )
+				( 'cad' === strtolower( $row['currency'] ) ),
+				array(
+					'order_id' => $order->get_id(),
+					'order'    => $order,
+					'path'     => 'pos_reader',
+				)
 			);
 			if ( is_wp_error( $intent ) ) {
 				// Stripe may have accepted a create it did not answer, and an idempotency conflict on a

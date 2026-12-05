@@ -25,6 +25,9 @@ class StripeTerminalService {
 	 * An array, so a location literally named like any marker string can never collide with it.
 	 */
 	private const LOCATION_NAME_UNKNOWN = array( 'unknown' => true );
+	private const INTENT_PARAMS_SNAPSHOT_PREFIX = 'stwc_pi_params_';
+	// Stripe keeps a key's result for at least 24 hours; replays must send the same params.
+	private const INTENT_PARAMS_SNAPSHOT_TTL = 86400;
 
 	use StripeErrorHandler;
 
@@ -216,16 +219,22 @@ class StripeTerminalService {
 
 			$payment_intent = $this->timed(
 				'PaymentIntent::create',
-				function () use ( $amount, $currency, $payment_method_types, $description, $order_id ) {
-					return \Stripe\PaymentIntent::create(
-						array(
-							'amount'                       => $amount,
-							'currency'                     => $currency,
-							'allowed_payment_method_types' => $payment_method_types,
-							'description'                  => $description,
-							'metadata'                     => array( 'order_id' => $order_id ),
-						)
+				function () use ( $amount, $currency, $payment_method_types, $description, $order_id, $order ) {
+					$params = array(
+						'amount'                       => $amount,
+						'currency'                     => $currency,
+						'allowed_payment_method_types' => $payment_method_types,
+						'description'                  => $description,
+						'metadata'                     => array( 'order_id' => $order_id ),
 					);
+					$context = array(
+						'order_id'        => (int) $order_id,
+						'order'           => $order,
+						'metadata'        => $params['metadata'],
+						'idempotency_key' => null,
+						'path'            => 'legacy',
+					);
+					return \Stripe\PaymentIntent::create( $this->filter_intent_params( $params, $context ) );
 				}
 			);
 
@@ -286,9 +295,10 @@ class StripeTerminalService {
 	 * @param array  $metadata        POS payment and reader references.
 	 * @param string $idempotency_key Ledger row UUID.
 	 * @param bool   $interac         Include Interac for CAD.
+	 * @param array  $context         Caller's filter context: order_id, order, path.
 	 * @return array|WP_Error Intent or error.
 	 */
-	public function create_server_payment_intent( int $amount, string $currency, string $description, array $metadata, string $idempotency_key, bool $interac ) {
+	public function create_server_payment_intent( int $amount, string $currency, string $description, array $metadata, string $idempotency_key, bool $interac, array $context = array() ) {
 		try {
 			$currency_error = $this->assert_currency_supported( $currency );
 			if ( is_wp_error( $currency_error ) ) {
@@ -296,24 +306,101 @@ class StripeTerminalService {
 			}
 			$intent = $this->timed(
 				'create_server_payment_intent',
-				function () use ( $amount, $currency, $description, $metadata, $idempotency_key, $interac ) {
+				function () use ( $amount, $currency, $description, $metadata, $idempotency_key, $interac, $context ) {
+					$params = array(
+						'amount'                       => $amount,
+						'currency'                     => $currency,
+						'description'                  => $description,
+						'metadata'                     => $metadata,
+						'capture_method'               => 'automatic',
+						'allowed_payment_method_types' => $interac ? array( 'card_present', 'interac_present' ) : array( 'card_present' ),
+					);
+					$context += array(
+						'order_id' => (int) ( $metadata['order_id'] ?? 0 ),
+						'order'    => null,
+						'path'     => 'pos',
+					);
+					$context['order_id']        = (int) $context['order_id'];
+					$context['metadata']        = $metadata;
+					$context['idempotency_key'] = $idempotency_key;
 					return $this->get_stripe_client()->paymentIntents->create(
-						array(
-							'amount'                       => $amount,
-							'currency'                     => $currency,
-							'description'                  => $description,
-							'metadata'                     => $metadata,
-							'capture_method'               => 'automatic',
-							'allowed_payment_method_types' => $interac ? array( 'card_present', 'interac_present' ) : array( 'card_present' ),
-						),
+						$this->filter_intent_params( $params, $context ),
 						array( 'idempotency_key' => $idempotency_key )
 					);
 				}
 			);
 			return $intent->toArray();
 		} catch ( Exception $e ) {
+			if ( $e instanceof \Stripe\Exception\InvalidRequestException && ! $e instanceof \Stripe\Exception\RateLimitException && '' !== $idempotency_key && has_filter( 'stwc_server_payment_intent_params' ) ) {
+				// A validation refusal stores no result at Stripe, so the next try may run the filter again; a 429 is retried as-is.
+				delete_transient( self::INTENT_PARAMS_SNAPSHOT_PREFIX . md5( $idempotency_key ) );
+			}
 			return $this->handle_stripe_exception( $e, 'create_server_payment_intent_error' );
 		}
+	}
+
+	/**
+	 * Filter intent params once per key, preserving the current charge and reconciliation data.
+	 *
+	 * @param array $params  Original create params.
+	 * @param array $context Order, path and replay information.
+	 * @return array Params to send to Stripe.
+	 */
+	private function filter_intent_params( array $params, array $context ): array {
+		$key      = $context['idempotency_key'];
+		$snapshot = is_string( $key ) && '' !== $key && has_filter( 'stwc_server_payment_intent_params' ) ? self::INTENT_PARAMS_SNAPSHOT_PREFIX . md5( $key ) : null;
+		$filtered = $snapshot ? get_transient( $snapshot ) : false;
+		if ( ! is_array( $filtered ) ) {
+			try {
+				$filtered = apply_filters( 'stwc_server_payment_intent_params', $params, $context );
+			} catch ( \Throwable $e ) {
+				Logger::log( 'stwc_server_payment_intent_params: callback threw ' . get_class( $e ) . ': ' . $e->getMessage() );
+				$filtered = $params;
+			}
+			if ( ! is_array( $filtered ) ) {
+				Logger::log( 'stwc_server_payment_intent_params: ignored non-array result.' );
+				$filtered = $params;
+			}
+			if ( $snapshot ) {
+				set_transient( $snapshot, $filtered, self::INTENT_PARAMS_SNAPSHOT_TTL );
+			}
+		}
+		// The plugin never sets these unless listed in $params: idempotency_key goes as a request option, and Connect keys would misroute refunds.
+		foreach ( array( 'amount', 'currency', 'capture_method', 'allowed_payment_method_types', 'idempotency_key', 'transfer_data', 'application_fee_amount', 'on_behalf_of' ) as $key ) {
+			if ( array_key_exists( $key, $params ) && ( $filtered[ $key ] ?? null ) !== $params[ $key ] ) {
+				$filtered[ $key ] = $params[ $key ];
+				Logger::log( "Restored {$key} on {$context['path']}." );
+			} elseif ( ! array_key_exists( $key, $params ) && array_key_exists( $key, $filtered ) ) {
+				unset( $filtered[ $key ] );
+				Logger::log( "Removed {$key} on {$context['path']}." );
+			}
+		}
+		if ( is_array( $filtered['payment_method_options'] ?? null ) ) {
+			foreach ( $filtered['payment_method_options'] as $type => $options ) {
+				if ( is_array( $options ) && array_key_exists( 'capture_method', $options ) ) {
+					unset( $filtered['payment_method_options'][ $type ]['capture_method'] );
+					Logger::log( "Removed payment_method_options {$type} capture_method on {$context['path']}." );
+				}
+			}
+		}
+		if ( ! is_array( $filtered['metadata'] ?? null ) ) {
+			$filtered['metadata'] = $params['metadata'];
+			Logger::log( "Restored metadata on {$context['path']}." );
+		} else {
+			foreach ( $params['metadata'] as $key => $value ) {
+				if ( ! array_key_exists( $key, $filtered['metadata'] ) || $filtered['metadata'][ $key ] !== $value ) {
+					$filtered['metadata'][ $key ] = $value;
+					Logger::log( "Restored metadata {$key} on {$context['path']}." );
+				}
+			}
+			foreach ( array_keys( $filtered['metadata'] ) as $key ) {
+				if ( ( 'order_id' === $key || 0 === strpos( (string) $key, 'wcpos_' ) ) && ! array_key_exists( $key, $params['metadata'] ) ) {
+					unset( $filtered['metadata'][ $key ] );
+					Logger::log( "Removed metadata {$key} on {$context['path']}." );
+				}
+			}
+		}
+		return $filtered;
 	}
 
 	/**
