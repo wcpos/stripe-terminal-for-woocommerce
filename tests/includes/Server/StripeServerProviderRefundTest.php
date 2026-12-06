@@ -174,8 +174,102 @@ class StripeServerProviderRefundTest extends ServerTestCase {
 	/** A refusal is an answer: nothing was made, the error stands, nothing is re-sent. */
 	public function test_refused_create_is_an_error_and_not_re_sent(): void {
 		$provider = $this->provider( array( $this->error( 'charge_already_refunded' ) ) );
-		$this->assert_provider_error( $provider->refund( $this->row(), 123, '2.50' ), 'charge_already_refunded' );
+		$error    = $provider->refund( $this->row(), 123, '2.50' );
+		$this->assert_provider_error( $error, 'charge_already_refunded' );
 		$this->assertCount( 0, $this->scheduled );
+	}
+
+	/**
+	 * A definite refusal of the refund carries Stripe's real HTTP status, so Pro can offer cash instead.
+	 *
+	 * @dataProvider answered_refusals
+	 */
+	public function test_refused_create_carries_stripes_http_status( array $response, int $http_status, string $code ): void {
+		$provider = $this->provider( array( $response ) );
+		$error    = $provider->refund( $this->row(), 123, '2.50' );
+		$this->assertInstanceOf( \WP_Error::class, $error );
+		$this->assertSame( 'wcpos_provider_error', $error->get_error_code() );
+		$this->assertSame(
+			array(
+				'status' => 502,
+				'detail' => array(
+					'code'        => $code,
+					'message'     => 'Stripe refused',
+					'http_status' => $http_status,
+				),
+			),
+			$error->get_error_data()
+		);
+		$this->assertCount( 0, $this->scheduled );
+		$this->assert_idempotency( 0, 'wcpos_refund_' . self::PAYMENT_ID . '_123' );
+	}
+
+	public function answered_refusals(): array {
+		return array(
+			'400 invalid request' => array( $this->error( 'parameter_invalid_integer' ), 400, 'parameter_invalid_integer' ),
+			'404 resource missing' => array( $this->stripe_error( 'invalid_request_error', 'resource_missing', 404 ), 404, 'resource_missing' ),
+			'402 card error'       => array( $this->stripe_error( 'card_error', 'card_declined', 402 ), 402, 'card_declined' ),
+		);
+	}
+
+	/**
+	 * An idempotency error (an earlier request under the key may have refunded), a rate limit, an
+	 * auth or permission error, a busy charge or key, or a code that says the money already went back
+	 * (already refunded, amount too large, disputed) is no proof of a refusal that leaves the customer
+	 * unpaid: no HTTP status, so Pro never offers cash on it.
+	 *
+	 * @dataProvider unprovable_refusals
+	 */
+	public function test_refusal_that_may_have_refunded_carries_no_http_status( array $response ): void {
+		$provider = $this->provider( array( $response ) );
+		$error    = $provider->refund( $this->row(), 123, '2.50' );
+		$this->assertInstanceOf( \WP_Error::class, $error );
+		$data = $error->get_error_data();
+		$this->assertArrayNotHasKey( 'http_status', $data['detail'] );
+		$this->assertSame( 502, $data['status'] );
+	}
+
+	public function unprovable_refusals(): array {
+		return array(
+			'400 idempotency error' => array( $this->stripe_error( 'idempotency_error', null, 400 ) ),
+			'400 legacy rate limit' => array( $this->stripe_error( 'invalid_request_error', 'rate_limit', 400 ) ),
+			'429 rate limit'        => array( $this->stripe_error( 'rate_limit_error', 'rate_limit', 429 ) ),
+			'401 authentication'    => array( $this->stripe_error( 'invalid_request_error', null, 401 ) ),
+			'403 permission'        => array( $this->stripe_error( 'invalid_request_error', null, 403 ) ),
+			'400 lock timeout'      => array( $this->stripe_error( 'invalid_request_error', 'lock_timeout', 400 ) ),
+			'400 key in use'        => array( $this->stripe_error( 'invalid_request_error', 'idempotency_key_in_use', 400 ) ),
+			'400 already refunded'  => array( $this->stripe_error( 'invalid_request_error', 'charge_already_refunded', 400 ) ),
+			'400 amount too large'  => array( $this->stripe_error( 'invalid_request_error', 'amount_too_large', 400 ) ),
+			'400 charge disputed'   => array( $this->stripe_error( 'invalid_request_error', 'charge_disputed', 400 ) ),
+			'400 refund disputed'   => array( $this->stripe_error( 'invalid_request_error', 'refund_disputed_payment', 400 ) ),
+		);
+	}
+
+	/**
+	 * A 408 or 409 reaches stripe-php as an unknown error: unanswered, pending and re-sent as today.
+	 *
+	 * @dataProvider unknown_4xx
+	 */
+	public function test_unknown_4xx_is_pending_and_re_sent( array $response ): void {
+		$provider = $this->provider( array( $response ) );
+		$this->assertSame( array( 'status' => 'pending', 'provider_ref' => null ), $provider->refund( $this->row(), 123, '2.50' ) );
+		$this->assertCount( 1, $this->scheduled );
+	}
+
+	public function unknown_4xx(): array {
+		return array(
+			'408' => array( $this->stripe_error( 'invalid_request_error', null, 408 ) ),
+			'409' => array( $this->stripe_error( 'invalid_request_error', null, 409 ) ),
+		);
+	}
+
+	/** A fake Stripe error response; a null code leaves the code out. */
+	private function stripe_error( string $type, ?string $code, int $status ): array {
+		$error = array( 'type' => $type, 'message' => 'Stripe refused' );
+		if ( null !== $code ) {
+			$error['code'] = $code;
+		}
+		return array( 'body' => array( 'error' => $error ), 'status' => $status );
 	}
 
 	/** A read before the create (the Interac check) that goes unanswered stays an error: no refund was asked for. */

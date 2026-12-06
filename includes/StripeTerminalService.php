@@ -135,7 +135,21 @@ class StripeTerminalService {
 
 			return $refund->toArray();
 		} catch ( Exception $e ) {
-			return $this->handle_stripe_exception( $e, 'refund_payment_error' );
+			$error = $this->handle_stripe_exception( $e, 'refund_payment_error' );
+			// Stripe sends idempotency and legacy rate-limit errors as a real 400, yet neither proves a
+			// refusal: an idempotency error means an earlier request under the key may have refunded.
+			if ( $e instanceof \Stripe\Exception\ApiErrorException
+				&& ! $e instanceof \Stripe\Exception\IdempotencyException
+				&& ! $e instanceof \Stripe\Exception\RateLimitException
+				&& $error instanceof WP_Error
+				&& is_int( $e->getHttpStatus() ) ) {
+				return new WP_Error(
+					$error->get_error_code(),
+					$error->get_error_message(),
+					array_merge( (array) $error->get_error_data(), array( 'http_status' => $e->getHttpStatus() ) )
+				);
+			}
+			return $error;
 		}
 	}
 
