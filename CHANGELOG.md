@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.3
+
+### Added
+
+- New developer filter `stwc_server_payment_intent_params`, applied before every PaymentIntent the plugin creates for a POS sale: smart readers, the app's Bluetooth readers and Tap to Pay, and the Legacy tab order-pay panel (Phone Order included). A store can use it to add Stripe parameters such as `customer` and `setup_future_usage`, for example to sign a customer up to a membership at the till. The filter cannot change the charge: the plugin keeps its own amount, currency, capture method, payment method types and metadata keys, removes `transfer_data`, `application_fee_amount`, `on_behalf_of` and `idempotency_key` if a callback adds them, and logs each change. A callback that throws or returns something other than an array is ignored. A POS retry reuses the first filtered parameters for 24 hours. The README has the details and an example. (#250)
+
+### Changed
+
+- When Stripe refuses a refund from the POS and its answer proves no money went back (for example, the payment is not found, the card was declined or the request is invalid), the refund error now carries Stripe's own HTTP status, so WooCommerce POS Pro can offer the cashier a refund by another method. Answers that leave any doubt carry no status: an idempotency or rate-limit error, a lock timeout, or a refusal because the charge was already refunded or is disputed. The refund still fails as before, and a refund Stripe did not answer still stays pending and is asked again. Until Pro offers that fallback, nothing changes at the till. (#256)
+
 ## 2.0.2
 
 ### Fixed

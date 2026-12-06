@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v3 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Stripe Terminal for WooCommerce 2.0.2\n"
+"Project-Id-Version: Stripe Terminal for WooCommerce 2.0.3\n"
 "Report-Msgid-Bugs-To: https://github.com/wcpos/stripe-terminal-for-woocommerce/issues\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-04T16:15:58+00:00\n"
+"POT-Creation-Date: 2026-12-06T00:08:42+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: stripe-terminal-for-woocommerce\n"
@@ -617,57 +617,57 @@ msgstr ""
 msgid "Select a Terminal location in the Stripe Terminal settings before connecting a mobile reader."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:108
+#: includes/Server/Stripe_Server_Provider.php:115
 msgid "Order not found."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:382
+#: includes/Server/Stripe_Server_Provider.php:394
 msgid "No Stripe payment found for refund."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:407
+#: includes/Server/Stripe_Server_Provider.php:419
 msgid "Interac refunds must be run on the reader"
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:498
+#: includes/Server/Stripe_Server_Provider.php:510
 msgid "The Stripe refund carrying this allocation's reference is for another amount."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:517
+#: includes/Server/Stripe_Server_Provider.php:529
 msgid "No Stripe refund reference to read."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:526
+#: includes/Server/Stripe_Server_Provider.php:538
 msgid "Stripe answered without the refund."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:533
+#: includes/Server/Stripe_Server_Provider.php:545
 msgid "The Stripe refund belongs to another payment."
 msgstr ""
 
 #. translators: %s: test or live.
-#: includes/Server/Stripe_Server_Provider.php:640
+#: includes/Server/Stripe_Server_Provider.php:652
 #, php-format
 msgid "The refund was made in Stripe %s mode, which has no API key configured."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:672
+#: includes/Server/Stripe_Server_Provider.php:684
 msgid "POS webhook secret not configured."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:685
+#: includes/Server/Stripe_Server_Provider.php:697
 msgid "No payment intent in reader event."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:692
+#: includes/Server/Stripe_Server_Provider.php:704
 msgid "Event type not handled."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:701
+#: includes/Server/Stripe_Server_Provider.php:713
 msgid "Unknown POS payment."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:705
+#: includes/Server/Stripe_Server_Provider.php:717
 msgid "Stripe payment mode mismatch."
 msgstr ""
 
@@ -675,24 +675,24 @@ msgstr ""
 msgid "Stripe Terminal live mode needs an HTTPS site address"
 msgstr ""
 
-#: includes/StripeTerminalService.php:688
-#: includes/StripeTerminalService.php:1133
+#: includes/StripeTerminalService.php:789
+#: includes/StripeTerminalService.php:1234
 msgid "This payment is now handled by WooCommerce POS Pro; reopen the order from the POS."
 msgstr ""
 
 #. translators: 1: Payment intent ID, 2: charge ID.
-#: includes/StripeTerminalService.php:1269
+#: includes/StripeTerminalService.php:1370
 #, php-format
 msgid "Stripe Terminal payment detected via manual check. Payment Intent: %1$s, Charge: %2$s. Order ready for processing."
 msgstr ""
 
 #. translators: 1: Payment intent ID, 2: charge ID.
-#: includes/StripeTerminalService.php:1450
+#: includes/StripeTerminalService.php:1551
 #, php-format
 msgid "Stripe Terminal payment detected via webhook. Payment Intent: %1$s, Charge: %2$s. Order ready for processing."
 msgstr ""
 
-#: includes/StripeTerminalService.php:1503
+#: includes/StripeTerminalService.php:1604
 msgid "Payment failed via Stripe Terminal."
 msgstr ""
 
