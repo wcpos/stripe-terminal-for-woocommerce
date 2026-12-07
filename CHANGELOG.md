@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.4
+
+### Added
+
+- New developer filter `stwc_process_payment_intent_config`, applied last to the `process_config` the plugin sends when it hands a PaymentIntent to a smart reader (the POS and the Legacy tab order-pay panel). Its context is the PaymentIntent ID, the reader ID and the order. A store can use it to send `allow_redisplay => 'always'` where the customer agreed to see the saved card offered at future checkouts. A callback that throws or returns something other than an array is ignored. The README has an example. (#258)
+
+### Fixed
+
+- A PaymentIntent that saves the card (`setup_future_usage` added through `stwc_server_payment_intent_params`) no longer fails on smart readers with "You must specify allow_redisplay as always or limited". The plugin now sends `allow_redisplay => 'limited'` for such an intent unless the store sets its own value. Payments that do not save a card send exactly what they sent in 2.0.3. (#258)
+
 ## 2.0.3
 
 ### Added
