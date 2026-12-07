@@ -140,7 +140,7 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 			}
 			// Written BEFORE the dispatch: a warm scheduled during this request must not replace the action.
 			update_option( 'stwc_payment_dispatch_at', time(), false );
-			$result = $this->service->process_payment_intent( $reader_id, $intent['id'], array( 'enable_customer_cancellation' => true ) );
+			$result = $this->service->process_payment_intent( $reader_id, $intent['id'], array( 'enable_customer_cancellation' => true ), $intent, $order );
 			if ( is_wp_error( $result ) ) {
 				// Dispatch may have landed despite the error, and on a replay the intent may already be
 				// paid: read before deciding, and never retire an intent that may carry money.

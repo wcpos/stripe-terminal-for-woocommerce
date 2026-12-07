@@ -239,7 +239,7 @@ class AjaxHandlerTest extends TestCase {
 			->once()
 			->andReturn( array( 'id' => 'pi_current_total' ) );
 		$mock_service->shouldReceive( 'process_payment_intent' )
-			->with( 'tmr_abc123', 'pi_current_total', array() )
+			->with( 'tmr_abc123', 'pi_current_total', array(), array( 'id' => 'pi_current_total' ), $order )
 			->once()
 			->andReturn( array( 'action' => array( 'status' => 'in_progress' ) ) );
 
@@ -325,7 +325,7 @@ class AjaxHandlerTest extends TestCase {
 			->once()
 			->andReturn( array( 'id' => 'pi_current_total' ) );
 		$mock_service->shouldReceive( 'process_payment_intent' )
-			->with( 'tmr_abc123', 'pi_current_total', array() )
+			->with( 'tmr_abc123', 'pi_current_total', array(), array( 'id' => 'pi_current_total' ), $order )
 			->once()
 			->andReturn( array( 'action' => array( 'status' => 'in_progress' ) ) );
 
@@ -741,7 +741,7 @@ class AjaxHandlerTest extends TestCase {
 			->once()
 			->andReturn( array( 'id' => 'pi_token_ok' ) );
 		$mock_service->shouldReceive( 'process_payment_intent' )
-			->with( 'tmr_abc123', 'pi_token_ok', array() )
+			->with( 'tmr_abc123', 'pi_token_ok', array(), array( 'id' => 'pi_token_ok' ), $order )
 			->once()
 			->andReturn( array( 'action' => array( 'status' => 'in_progress' ) ) );
 
@@ -798,7 +798,7 @@ class AjaxHandlerTest extends TestCase {
 			->once()
 			->andReturn( array( 'id' => 'pi_pos_key_ok' ) );
 		$mock_service->shouldReceive( 'process_payment_intent' )
-			->with( 'tmr_abc123', 'pi_pos_key_ok', array() )
+			->with( 'tmr_abc123', 'pi_pos_key_ok', array(), array( 'id' => 'pi_pos_key_ok' ), $order )
 			->once()
 			->andReturn( array( 'action' => array( 'status' => 'in_progress' ) ) );
 
