@@ -172,7 +172,7 @@ class AjaxHandler {
 			Logger::log( 'Stripe Terminal AJAX - Processing payment intent ' . $payment_intent_id . ' on reader ' . $reader_id );
 			$process_config      = $moto ? array( 'moto' => true ) : array();
 			$dispatch_started_at = microtime( true );
-			$reader_result       = $this->stripe_service->process_payment_intent( $reader_id, $payment_intent_id, $process_config );
+			$reader_result       = $this->stripe_service->process_payment_intent( $reader_id, $payment_intent_id, $process_config, $payment_intent, $order );
 			$now                 = microtime( true );
 			$timing              = array(
 				'total_ms'    => (int) round( ( $now - $started_at ) * 1000 ),
@@ -899,7 +899,7 @@ class AjaxHandler {
 			Logger::log( 'Stripe Terminal AJAX - Retrying payment intent ' . $payment_intent_id . ' on reader ' . $reader_id );
 
 			$process_config = $moto ? array( 'moto' => true ) : array();
-			$reader_result = $this->stripe_service->process_payment_intent( $reader_id, $payment_intent_id, $process_config );
+			$reader_result = $this->stripe_service->process_payment_intent( $reader_id, $payment_intent_id, $process_config, null, $order );
 
 			if ( is_wp_error( $reader_result ) ) {
 				Logger::log( 'Stripe Terminal AJAX - Retry failed: ' . $reader_result->get_error_message() );

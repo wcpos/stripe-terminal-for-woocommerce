@@ -573,18 +573,16 @@ class StripeTerminalService {
 	 *
 	 * Dispatches optimistically, then recovers busy or timed-out readers once.
 	 *
-	 * @param string $reader_id         The reader ID.
-	 * @param string $payment_intent_id The payment intent ID.
-	 * @param array  $process_config    Optional process configuration.
+	 * @param string         $reader_id         The reader ID.
+	 * @param string         $payment_intent_id The payment intent ID.
+	 * @param array          $process_config    Optional process configuration.
+	 * @param array|null     $payment_intent    The intent when already available, to avoid a retrieve.
+	 * @param \WC_Order|null $order             The WooCommerce order when known.
 	 *
 	 * @return array|WP_Error The updated reader data or error.
 	 */
-	public function process_payment_intent( string $reader_id, string $payment_intent_id, array $process_config = array() ) {
-		// Default process config.
-		$default_config = array(
-			'enable_customer_cancellation' => true,
-		);
-		$process_config = array_merge( $default_config, $process_config );
+	public function process_payment_intent( string $reader_id, string $payment_intent_id, array $process_config = array(), ?array $payment_intent = null, $order = null ) {
+		$process_config = $this->process_config_for( $reader_id, $payment_intent_id, $process_config, $payment_intent, $order );
 
 		// Dispatch first; reader retrieval is only needed to diagnose a conflict.
 		$result = $this->send_process_payment_intent( $reader_id, $payment_intent_id, $process_config );
@@ -629,6 +627,42 @@ class StripeTerminalService {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Prepare the reader config once, including for any internal retry.
+	 *
+	 * @param string         $reader_id         The reader ID.
+	 * @param string         $payment_intent_id The payment intent ID.
+	 * @param array          $process_config    Caller configuration.
+	 * @param array|null     $payment_intent    The intent when already available.
+	 * @param \WC_Order|null $order             The order when known.
+	 */
+	private function process_config_for( string $reader_id, string $payment_intent_id, array $process_config, ?array $payment_intent, $order ): array {
+		$config = array_merge( array( 'enable_customer_cancellation' => true ), $process_config );
+		// Only a params callback can set setup_future_usage; the plugin never sets it itself.
+		if ( null === $payment_intent && has_filter( 'stwc_server_payment_intent_params' ) ) {
+			$payment_intent = $this->retrieve_payment_intent( $payment_intent_id );
+			if ( is_wp_error( $payment_intent ) ) {
+				Logger::log( 'process_payment_intent: could not retrieve intent: ' . $payment_intent->get_error_message() );
+				$payment_intent = null;
+			}
+		}
+		if ( ! empty( $payment_intent['setup_future_usage'] ) && ! array_key_exists( 'allow_redisplay', $config ) ) {
+			// 'always' asserts consent to offer the card at future checkouts; only the site knows and can set it with the filter.
+			$config['allow_redisplay'] = 'limited';
+		}
+		try {
+			$filtered = apply_filters( 'stwc_process_payment_intent_config', $config, $payment_intent_id, $reader_id, $order );
+		} catch ( \Throwable $e ) {
+			Logger::log( 'stwc_process_payment_intent_config: callback threw ' . get_class( $e ) . ': ' . $e->getMessage() );
+			return $config;
+		}
+		if ( ! is_array( $filtered ) ) {
+			Logger::log( 'stwc_process_payment_intent_config: ignored non-array result.' );
+			return $config;
+		}
+		return $filtered;
 	}
 
 	/**

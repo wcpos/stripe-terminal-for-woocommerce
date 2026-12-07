@@ -67,3 +67,14 @@ add_filter(
 	2
 );
 ```
+
+### Developer hook: stwc_process_payment_intent_config
+
+`stwc_process_payment_intent_config` receives the `process_config` array sent to `terminal/readers/{id}/process_payment_intent` on smart-reader and Legacy-panel dispatches, followed by the PaymentIntent ID, the reader ID, and the `WC_Order` (or `null` when unknown). When the intent has `setup_future_usage` and the config has no `allow_redisplay`, the plugin sends `allow_redisplay => 'limited'`: Stripe requires `always` or `limited` when Terminal saves a card. Use `'always'` only if the customer agreed to see the saved card offered at future checkouts; that decision belongs to the site. If a callback throws or returns a non-array, the plugin ignores it and sends the unfiltered config. The filter runs once per dispatch request, even if the plugin retries the reader internally.
+
+```php
+add_filter( 'stwc_process_payment_intent_config', function ( array $config ) {
+	$config['allow_redisplay'] = 'always'; // only where the customer agreed to future redisplay
+	return $config;
+} );
+```
