@@ -176,6 +176,95 @@ class StripeLiveIntegrationTest extends TestCase {
 		}
 	}
 
+	/**
+	 * Probes whether Stripe test mode accepts a MOTO process call; logs the answer.
+	 */
+	public function test_moto_process_against_stripe_test_mode(): void {
+		$this->require_stripe_test_key();
+
+		$balance = \Stripe\Balance::retrieve();
+		$this->assertFalse( $balance->livemode, 'Refusing MOTO probe: key is not test mode.' );
+
+		$created        = array();
+		$report         = array();
+		$cleanup_errors = array();
+		$permission     = null;
+		try {
+			try {
+				$location  = \Stripe\Terminal\Location::create(
+					array(
+						'display_name' => 'STWC MOTO probe',
+						'address'      => array(
+							'line1'       => '510 Townsend St',
+							'city'        => 'San Francisco',
+							'state'       => 'CA',
+							'postal_code' => '94103',
+							'country'     => 'US',
+						),
+					)
+				);
+				$created[] = $location;
+				$reader    = \Stripe\Terminal\Reader::create(
+					array(
+						'registration_code' => 'simulated-wpe',
+						'location'          => $location->id,
+						'label'             => 'STWC MOTO probe',
+					)
+				);
+				$created[] = $reader;
+			} catch ( \Stripe\Exception\PermissionException $e ) {
+				$permission = sprintf( 'permission: %s HTTP %s: %s', $e->getStripeCode() ?? 'none', $e->getHttpStatus(), $e->getMessage() );
+				$report[]   = $permission;
+			}
+
+			if ( null === $permission ) {
+				$intent    = \Stripe\PaymentIntent::create(
+					array(
+						'amount'                       => 1000,
+						'currency'                     => 'usd',
+						'allowed_payment_method_types' => array( 'card' ),
+						'capture_method'               => 'manual',
+						'description'                  => 'STWC MOTO probe',
+						'metadata'                     => array( 'stwc_test' => 'moto_probe' ),
+					)
+				);
+				$created[] = $intent;
+				try {
+					$reader->processPaymentIntent(
+						array(
+							'payment_intent' => $intent->id,
+							'process_config' => array( 'moto' => true ),
+						)
+					);
+					$report[] = sprintf( '%s: process ACCEPTED action=%s', $reader->device_type, $reader->action->status ?? 'none' );
+				} catch ( \Stripe\Exception\ApiErrorException $e ) {
+					$report[] = sprintf( '%s: process REFUSED code=%s decline=%s HTTP %s: %s', $reader->device_type, $e->getStripeCode() ?? 'none', $e->getError()->decline_code ?? 'none', $e->getHttpStatus(), $e->getMessage() );
+				}
+			}
+		} finally {
+			foreach ( array_reverse( $created ) as $object ) {
+				try {
+					if ( $object instanceof \Stripe\PaymentIntent ) {
+						$object->cancel();
+					} else {
+						$object->delete();
+					}
+				} catch ( \Throwable $e ) {
+					$cleanup_errors[] = 'cleanup failed ' . $object->id . ': ' . $e->getMessage();
+				}
+			}
+		}
+
+		fwrite( STDERR, "\nSTWC MOTO PROBE: " . implode( ' | ', $report ) . "\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		if ( ! empty( $cleanup_errors ) ) {
+			$this->fail( implode( '; ', $cleanup_errors ) );
+		}
+		if ( null !== $permission ) {
+			$this->markTestIncomplete( $permission );
+		}
+		$this->assertCount( 1, preg_grep( '/^[^:]+: process (ACCEPTED|REFUSED)/', $report ) );
+	}
+
 	private function require_stripe_test_key(): void {
 		$this->load_local_env_file();
 
