@@ -451,9 +451,9 @@ class API extends Abstracts\APIController {
 				case 'payment_intent.succeeded':
 					$payment_intent = $event->data->object;
 					if ( ! $this->update_order_with_payment_intent( $payment_intent ) ) {
-						// Another request holds the completion claim. A non-2xx makes
-						// Stripe redeliver with backoff; once the claim is released or
-						// expires, the retry completes the order or finds it paid.
+						// Another request holds the order's lock. A non-2xx makes Stripe
+						// redeliver with backoff; once the lock is released, the retry
+						// completes the order or finds it paid.
 						return new WP_Error(
 							'webhook_order_busy',
 							'Order completion is in progress in another request; retry later.',
@@ -524,8 +524,8 @@ class API extends Abstracts\APIController {
 	 * Update the order with the payment intent ID.
 	 *
 	 * @param object $payment_intent The payment intent object.
-	 * @return bool False when another request holds the order's completion
-	 *              claim, so the event must be retried; true otherwise.
+	 * @return bool False when another request holds the order's lock, so the
+	 *              event must be retried; true otherwise.
 	 */
 	private function update_order_with_payment_intent( $payment_intent ): bool {
 		$order_id = $payment_intent->metadata->order_id ?? null;
@@ -581,11 +581,14 @@ class API extends Abstracts\APIController {
 				&& strtolower( (string) $payment_intent->currency ) === strtolower( (string) $order->get_currency() );
 
 			if ( $amount_matches ) {
+				// Pro's host step: Free's order lock, a storage read, the paid check, the claim. An order
+				// storage cannot read throws Free's Ledger_Persistence_Exception to handle_webhook(), which
+				// answers 400, so Stripe redelivers rather than the confirmed payment being dropped.
 				$transaction_id = $payment_intent->latest_charge ?? $payment_intent->id;
-				$completion     = OrderCompletion::complete( $order, $transaction_id );
-				if ( OrderCompletion::COMPLETED === $completion ) {
+				$completion     = wcpos_pro_complete_order( (int) $order->get_id(), Settings::GATEWAY_ID, Settings::get_gateway_title(), (string) $transaction_id );
+				if ( 'completed' === $completion ) {
 					$order->add_order_note( __( 'Stripe Terminal: Order completed from the payment_intent.succeeded webhook.', 'stripe-terminal-for-woocommerce' ) );
-				} elseif ( OrderCompletion::BUSY === $completion ) {
+				} elseif ( 'busy' === $completion ) {
 					// The retried delivery adds the payment note, so it is not added twice.
 					Logger::log( 'Payment intent webhook: completion of order ' . $order_id . ' is held by another request; asking Stripe to retry ' . $payment_intent->id, 'warning' );
 

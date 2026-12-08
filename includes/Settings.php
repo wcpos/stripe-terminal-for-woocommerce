@@ -105,6 +105,12 @@ class Settings {
 		return get_option( 'woocommerce_stripe_terminal_for_woocommerce_settings', array() );
 	}
 
+	/** The title a completion claims the order with: the saved gateway title, else "Stripe Terminal". */
+	public static function get_gateway_title(): string {
+		$settings = self::get_gateway_settings();
+		return ! empty( $settings['title'] ) ? (string) $settings['title'] : __( 'Stripe Terminal', 'stripe-terminal-for-woocommerce' );
+	}
+
 	/**
 	 * Key reads are guarded and silent; refusal points log through refuse_live_mode().
 	 */

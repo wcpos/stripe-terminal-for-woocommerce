@@ -5,8 +5,11 @@
  *
  * Both requests load the unpaid order before either completes it, so the
  * second still holds an unpaid in-memory copy after the first has paid the
- * database row. Completion must take a per-order claim and decide from a
- * copy re-read with the post and HPOS order caches cleared.
+ * database row. Completion goes through WooCommerce POS Pro's host step,
+ * wcpos_pro_complete_order() (stubbed in tests/stubs/wcpos-pro-server.php in
+ * Pro's order: Free's order lock, a storage read, the paid check, the claim,
+ * payment_complete()). These tests pin what the Stripe callers hand it and
+ * how they answer each outcome.
  */
 
 namespace {
@@ -68,10 +71,11 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 	use Brain\Monkey;
 	use Brain\Monkey\Functions;
 	use PHPUnit\Framework\TestCase;
+	use WCPOS\WooCommercePOS\Payments\Contract\Ledger;
+	use WCPOS\WooCommercePOS\Payments\Contract\Ledger_Persistence_Exception;
+	use WCPOS\WooCommercePOS\Payments\Contract\Order_Lock;
 	use WCPOS\WooCommercePOS\StripeTerminal\API;
 	use WCPOS\WooCommercePOS\StripeTerminal\Gateway;
-	use WCPOS\WooCommercePOS\StripeTerminal\OrderCompletion;
-	use WCPOS\WooCommercePOS\StripeTerminal\Tests\Support\FakeWpdb;
 
 	/**
 	 * One request's copy of the order row. Like WC_Data, save() writes only
@@ -120,10 +124,6 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 
 		public function get_payment_method_title() {
 			return $this->row['payment_method_title'];
-		}
-
-		public function read_meta_data( $force_read = false ) {
-			$this->row['meta'] = $this->db->read_meta( 42, (bool) $force_read );
 		}
 
 		public function get_status() {
@@ -182,11 +182,7 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 		 * trusts the in-memory _order_stock_reduced flag.
 		 */
 		public function payment_complete( $transaction_id = '' ) {
-			$this->db->claim_held_during_completion[] = $this->db->claim_is_held();
-			if ( $this->db->throw_on_completion ) {
-				$this->db->throw_on_completion = false;
-				throw new \RuntimeException( 'completion failed' );
-			}
+			$this->db->lock_held_during_completion[] = count( Order_Lock::$locked ) > count( Order_Lock::$released );
 			if ( ! in_array( $this->row['status'], array( 'pending', 'failed', 'on-hold' ), true ) ) {
 				return false;
 			}
@@ -219,45 +215,25 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 	/**
 	 * @covers \WCPOS\WooCommercePOS\StripeTerminal\API
 	 * @covers \WCPOS\WooCommercePOS\StripeTerminal\Gateway
-	 * @covers \WCPOS\WooCommercePOS\StripeTerminal\OrderCompletion
-	 * @covers \WCPOS\WooCommercePOS\StripeTerminal\PaymentLock
 	 */
 	class CompletionRaceTest extends TestCase {
-		const CLAIM_KEY = 'stwc_lock_order_42_complete_payment';
-
-		/** @var array The order's database row. */
+		/** @var array|null The order's database row; null once the order is deleted. */
 		public $row;
-		/** @var array<string,array> Per-request post cache: request => order id => row snapshot. */
-		public $post_cache = array();
-		/** @var array<string,array> Per-request HPOS OrderCache: request => order id => row snapshot. */
-		public $hpos_cache = array();
-		/** @var array<string,array> Posts store: WC_Data's meta in the 'orders' object-cache group, which clean_post_cache() leaves alone. */
-		public $wc_meta_cache = array();
-		/** @var array<string,array> HPOS data caching: the data store's cached order row (without meta). */
-		public $data_row_cache = array();
-		/** @var array<string,array> HPOS data caching: the meta data store's cached meta. */
-		public $data_meta_cache = array();
-		/** @var bool WooCommerce's opt-in HPOS data caching. */
-		public $data_caching = false;
+		/** @var array<string,array> Per-request order cache: request => order id => row snapshot. */
+		public $cache = array();
 		/** @var string The request currently running. */
 		public $request = 'webhook';
-		public $notes                        = array();
-		public $payment_complete_calls       = 0;
-		public $stock_reductions             = 0;
-		public $claim_held_during_completion = array();
-		public $throw_on_completion          = false;
-		public $hpos                         = false;
-		/** @var FakeWpdb */
-		public $wpdb;
-		private $previous_wpdb;
+		/** @var array The gateway settings get_option() answers with. */
+		public $settings = array();
+		public $notes                       = array();
+		public $payment_complete_calls      = 0;
+		public $stock_reductions            = 0;
+		public $lock_held_during_completion = array();
 
 		protected function setUp(): void {
 			parent::setUp();
 			Monkey\setUp();
-			$this->previous_wpdb = $GLOBALS['wpdb'] ?? null;
-			$this->wpdb          = new FakeWpdb();
-			$GLOBALS['wpdb']     = $this->wpdb;
-			$this->row           = array(
+			$this->row = array(
 				'status'               => 'pending',
 				'transaction_id'       => '',
 				'payment_method'       => 'stripe_terminal_for_woocommerce',
@@ -269,24 +245,23 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 					'_stripe_terminal_payment_status'    => 'succeeded',
 				),
 			);
+			$GLOBALS['stwc_complete_order_calls'] = array();
+			Order_Lock::$locked   = array();
+			Order_Lock::$released = array();
+			Order_Lock::$refuse   = array();
 
 			$test = $this;
+			// Free's storage read, which Pro's host step makes: the row, past this request's cache.
+			Ledger::$storage = function ( int $id ) use ( $test ) {
+				return 42 === $id && null !== $test->row ? new RaceOrder( $test, $test->row ) : false;
+			};
 			Functions\when( '__' )->returnArg();
 			Functions\when( 'get_option' )->alias(
-				function ( $name ) {
-					return 'home' === $name ? 'https://store.test' : array();
-				}
-			);
-			Functions\when( 'wp_generate_uuid4' )->alias(
-				function () {
-					static $n = 0;
-
-					return 'uuid-' . ++$n;
-				}
-			);
-			Functions\when( 'sanitize_key' )->alias(
-				function ( $key ) {
-					return preg_replace( '/[^a-z0-9_\-]/', '', strtolower( (string) $key ) );
+				function ( $name ) use ( $test ) {
+					if ( 'home' === $name ) {
+						return 'https://store.test';
+					}
+					return 'woocommerce_stripe_terminal_for_woocommerce_settings' === $name ? $test->settings : array();
 				}
 			);
 			Functions\when( 'wc_get_order' )->alias(
@@ -294,101 +269,27 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 					return $test->load( (int) $id );
 				}
 			);
-			Functions\when( 'clean_post_cache' )->alias(
-				function ( $id ) use ( $test ) {
-					unset( $test->post_cache[ $test->request ][ (int) $id ] );
-				}
-			);
 		}
 
 		protected function tearDown(): void {
-			$GLOBALS['wpdb'] = $this->previous_wpdb;
-			$_POST           = array();
+			$_POST              = array();
+			Ledger::$storage    = null;
+			Order_Lock::$refuse = array();
 			\Mockery::close();
 			Monkey\tearDown();
 			parent::tearDown();
 		}
 
-		/** wc_get_order() for the current request: cached copies win over the row. */
+		/** wc_get_order() for the current request: a cached copy wins over the row. */
 		public function load( int $id ) {
-			if ( 42 !== $id ) {
+			if ( 42 !== $id || null === $this->row ) {
 				return false;
 			}
-			if ( $this->hpos ) {
-				if ( ! isset( $this->hpos_cache[ $this->request ][ $id ] ) ) {
-					$this->hpos_cache[ $this->request ][ $id ] = $this->read_hpos_row( $id );
-				}
-
-				return new RaceOrder( $this, $this->hpos_cache[ $this->request ][ $id ] );
-			}
-			if ( ! isset( $this->post_cache[ $this->request ][ $id ] ) ) {
-				$this->post_cache[ $this->request ][ $id ] = $this->row;
-			}
-			$row         = $this->post_cache[ $this->request ][ $id ];
-			$row['meta'] = $this->read_meta( $id, false );
-
-			return new RaceOrder( $this, $row );
-		}
-
-		/** The order's meta as WC_Data::read_meta_data() sees it in the current request. */
-		public function read_meta( int $id, bool $force_read ): array {
-			if ( $this->hpos ) {
-				// The HPOS meta store reads the database unless data caching is on;
-				// then it serves its cache even for a forced read.
-				if ( ! $this->data_caching ) {
-					return $this->row['meta'];
-				}
-				if ( ! isset( $this->data_meta_cache[ $this->request ][ $id ] ) ) {
-					$this->data_meta_cache[ $this->request ][ $id ] = $this->row['meta'];
-				}
-
-				return $this->data_meta_cache[ $this->request ][ $id ];
-			}
-			if ( $force_read || ! isset( $this->wc_meta_cache[ $this->request ][ $id ] ) ) {
-				$this->wc_meta_cache[ $this->request ][ $id ] = $this->row['meta'];
+			if ( ! isset( $this->cache[ $this->request ][ $id ] ) ) {
+				$this->cache[ $this->request ][ $id ] = $this->row;
 			}
 
-			return $this->wc_meta_cache[ $this->request ][ $id ];
-		}
-
-		/** OrdersTableDataStore: the row from the database, or from its cache when data caching is on. */
-		private function read_hpos_row( int $id ): array {
-			if ( ! $this->data_caching ) {
-				return $this->row;
-			}
-			if ( ! isset( $this->data_row_cache[ $this->request ][ $id ] ) ) {
-				$row = $this->row;
-				unset( $row['meta'] );
-				$this->data_row_cache[ $this->request ][ $id ] = $row;
-			}
-			$row         = $this->data_row_cache[ $this->request ][ $id ];
-			$row['meta'] = $this->read_meta( $id, false );
-
-			return $row;
-		}
-
-		/**
-		 * Load WooCommerce's cache classes (separate-process tests only) and
-		 * route their evictions to this request's caches.
-		 */
-		private function use_wc_cache_stubs( bool $data_caching, bool $row_delete_result = true ): void {
-			require_once __DIR__ . '/Support/woocommerce-cache-stubs.php';
-			$test                      = $this;
-			$this->hpos                = true;
-			$this->data_caching        = $data_caching;
-			$GLOBALS['stwc_test_cache'] = array(
-				'data_caching'       => $data_caching,
-				'row_delete_result'  => $row_delete_result,
-				'order_cache_remove' => function ( int $id ) use ( $test ) {
-					unset( $test->hpos_cache[ $test->request ][ $id ] );
-				},
-				'data_row_clear'     => function ( int $id ) use ( $test ) {
-					unset( $test->data_row_cache[ $test->request ][ $id ] );
-				},
-				'data_meta_clear'    => function ( int $id ) use ( $test ) {
-					unset( $test->data_meta_cache[ $test->request ][ $id ] );
-				},
-			);
+			return new RaceOrder( $this, $this->cache[ $this->request ][ $id ] );
 		}
 
 		public function write( array $copy, array $fields, array $meta ): void {
@@ -402,10 +303,6 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 					unset( $this->row['meta'][ $key ] );
 				}
 			}
-		}
-
-		public function claim_is_held(): bool {
-			return isset( $this->wpdb->rows[ self::CLAIM_KEY ] );
 		}
 
 		public function test_webhook_then_stale_order_pay_submit_completes_once(): void {
@@ -454,11 +351,37 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$this->assertSame( 'success', $result['result'] );
 		}
 
-		public function test_completion_holds_the_claim_and_releases_it(): void {
-			$this->run_webhook();
+		/**
+		 * Every completion is Pro's host step, on this gateway, titled with the saved title or
+		 * "Stripe Terminal", with the charge as the transaction id, under the order lock.
+		 *
+		 * @testWith ["webhook", {"title": "Card reader"}, "Card reader"]
+		 *           ["webhook", {"title": ""}, "Stripe Terminal"]
+		 *           ["webhook", {}, "Stripe Terminal"]
+		 *           ["order-pay", {"title": "Card reader"}, "Card reader"]
+		 *           ["order-pay", {}, "Stripe Terminal"]
+		 *           ["stripe-check", {}, "Stripe Terminal"]
+		 */
+		public function test_completion_is_the_host_step_on_this_gateway( string $path, array $settings, string $title ): void {
+			$this->settings = $settings;
+			// An order the pay-form submit never claimed: the host step claims it at completion.
+			$this->row['payment_method']       = '';
+			$this->row['payment_method_title'] = '';
+			if ( 'stripe-check' === $path ) {
+				// No charge recorded locally: process_payment() asks Stripe instead.
+				unset( $this->row['meta']['_stripe_terminal_charge_id'], $this->row['meta']['_stripe_terminal_payment_status'] );
+			}
+			if ( 'webhook' === $path ) {
+				$this->run_webhook();
+			} else {
+				$this->run_order_pay( 'stripe-check' === $path ? $this->succeeded_stripe_service() : null );
+			}
 
-			$this->assertSame( array( true ), $this->claim_held_during_completion );
-			$this->assertFalse( $this->claim_is_held() );
+			$this->assertSame( array( array( 42, 'stripe_terminal_for_woocommerce', $title, 'ch_race' ) ), $GLOBALS['stwc_complete_order_calls'] );
+			$this->assert_completed_once();
+			$this->assertSame( array( true ), $this->lock_held_during_completion );
+			$this->assertSame( 'stripe_terminal_for_woocommerce', $this->row['payment_method'] );
+			$this->assertSame( $title, $this->row['payment_method_title'] );
 		}
 
 		/**
@@ -469,9 +392,8 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			if ( $recover ) {
 				unset( $this->row['meta']['_stripe_terminal_charge_id'] );
 			}
-			$held                                 = json_encode( array( 'token' => 'other-request', 'expires_at' => time() + 60 ) );
-			$this->wpdb->rows[ self::CLAIM_KEY ] = $held;
-			$before                               = $this->row;
+			Order_Lock::$refuse = array( 42 );
+			$before             = $this->row;
 
 			$result = $this->run_order_pay( $recover ? $this->succeeded_stripe_service() : null );
 			$this->run_webhook();
@@ -480,43 +402,17 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$this->assertSame( 0, $this->stock_reductions );
 			$this->assertSame( 'pending', $this->row['status'] );
 			$this->assertSame( $before['transaction_id'], $this->row['transaction_id'] );
-			$this->assertSame( $held, $this->wpdb->rows[ self::CLAIM_KEY ], 'a request must not release a claim it does not hold' );
+			$this->assertSame( array(), Order_Lock::$released, 'a request must not release a lock it does not hold' );
 			$this->assertSame( 'failure', $result['result'] );
 			$this->assertArrayNotHasKey( 'redirect', $result );
 		}
 
-		public function test_expired_claim_is_taken_over(): void {
-			$this->wpdb->rows[ self::CLAIM_KEY ] = json_encode( array( 'token' => 'dead', 'expires_at' => time() - 60 ) );
-
-			$this->run_webhook();
-
-			$this->assert_completed_once();
-			$this->assertFalse( $this->claim_is_held() );
-		}
-
-		public function test_failed_completion_releases_the_claim(): void {
-			$this->throw_on_completion = true;
-			try {
-				$this->run_webhook();
-				$this->fail( 'the completion exception must propagate' );
-			} catch ( \RuntimeException $e ) {
-				$this->assertSame( 'completion failed', $e->getMessage() );
-			}
-			$this->assertFalse( $this->claim_is_held() );
-
-			$this->run_order_pay();
-
-			$this->assert_completed_once();
-		}
-
 		/**
-		 * Greptile on #144: a delivery that finds the claim held must not be
-		 * acknowledged, or Stripe never retries it and an order whose claim
-		 * holder died stays unpaid.
+		 * Greptile on #144: a delivery that finds the order locked must not be
+		 * acknowledged, or Stripe never retries it and the order stays unpaid.
 		 */
 		public function test_busy_webhook_delivery_is_not_acknowledged_so_stripe_retries(): void {
-			$held                                 = json_encode( array( 'token' => 'other-request', 'expires_at' => time() + 60 ) );
-			$this->wpdb->rows[ self::CLAIM_KEY ] = $held;
+			Order_Lock::$refuse = array( 42 );
 
 			$response = $this->deliver_webhook();
 
@@ -526,10 +422,9 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$this->assertSame( 0, $this->payment_complete_calls );
 			$this->assertSame( 'pending', $this->row['status'] );
 			$this->assertSame( array(), $this->notes, 'the retried delivery adds the notes' );
-			$this->assertSame( $held, $this->wpdb->rows[ self::CLAIM_KEY ] );
 
-			// The holder died: Stripe's retry after the claim expired completes the order.
-			$this->wpdb->rows[ self::CLAIM_KEY ] = json_encode( array( 'token' => 'other-request', 'expires_at' => time() - 1 ) );
+			// The holder let go: Stripe's retry completes the order.
+			Order_Lock::$refuse = array();
 
 			$this->assert_acknowledged( $this->deliver_webhook() );
 			$this->assert_completed_once();
@@ -559,80 +454,41 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 		}
 
 		/**
-		 * HPOS keeps its own per-request OrderCache, which the reload must clear too.
-		 *
-		 * @runInSeparateProcess
-		 * @preserveGlobalState disabled
+		 * An order storage cannot read when the host step reaches it (deleted after the webhook loaded
+		 * it): the delivery is not acknowledged, so Stripe redelivers, and nothing is completed.
 		 */
-		public function test_hpos_order_cache_is_cleared_before_completion(): void {
-			$this->use_wc_cache_stubs( false );
+		public function test_webhook_for_an_order_storage_cannot_read_is_not_acknowledged(): void {
+			Ledger::$storage = function () {
+				return false;
+			};
 
-			$this->in_request( 'order-pay' );
-			wc_get_order( 42 );
+			$response = $this->deliver_webhook();
 
-			$this->in_request( 'webhook' );
-			$this->run_webhook();
-
-			$this->in_request( 'order-pay' );
-			$this->run_order_pay();
-
-			$this->assert_completed_once();
+			$this->assertInstanceOf( \WP_Error::class, $response );
+			$this->assertSame( 'webhook_error', $response->get_error_code() );
+			$this->assertSame( array( 'status' => 400 ), $response->get_error_data() );
+			$this->assertSame( 0, $this->payment_complete_calls );
+			$this->assertSame( array( 42 ), Order_Lock::$released, 'the lock is released' );
+			$this->assertNotContains( 'Stripe Terminal: Order completed from the payment_intent.succeeded webhook.', $this->notes );
 		}
 
 		/**
-		 * With WooCommerce's opt-in HPOS data caching, the data store serves the
-		 * order row from its own cache, which the reload must clear too (#131).
-		 *
-		 * @runInSeparateProcess
-		 * @preserveGlobalState disabled
+		 * The pay-form submit for an order storage cannot read: Free's exception reaches WooCommerce's
+		 * pay action, which shows it as an error notice; nothing is completed.
 		 */
-		public function test_hpos_data_cache_is_cleared_before_completion(): void {
-			$this->use_wc_cache_stubs( true );
+		public function test_order_pay_for_an_order_storage_cannot_read_completes_nothing(): void {
+			Ledger::$storage = function () {
+				return false;
+			};
 
-			$this->in_request( 'order-pay' );
-			wc_get_order( 42 );
-
-			$this->in_request( 'webhook' );
-			$this->run_webhook();
-
-			$this->in_request( 'order-pay' );
-			$this->run_order_pay();
-
-			$this->assert_completed_once();
-		}
-
-		/**
-		 * WooCommerce clears the HPOS meta cache only when the row-cache delete
-		 * succeeds; when the row entry has already expired, the reload must
-		 * still read fresh meta (square-terminal-for-woocommerce #34).
-		 *
-		 * @runInSeparateProcess
-		 * @preserveGlobalState disabled
-		 */
-		public function test_reload_reads_fresh_meta_when_the_hpos_row_cache_entry_is_gone(): void {
-			$this->use_wc_cache_stubs( true, false );
-			$order = wc_get_order( 42 );
-			// Another request writes the order; this request's row entry has expired.
-			$this->row['meta']['_stripe_terminal_payment_intent_id'] = 'pi_newer';
-			unset( $this->data_row_cache[ $this->request ][42] );
-
-			$fresh = OrderCompletion::reload_order( $order );
-
-			$this->assertSame( 'pi_newer', $fresh->get_meta( '_stripe_terminal_payment_intent_id' ) );
-		}
-
-		/**
-		 * On the posts store, WC_Data serves meta from the 'orders' object-cache
-		 * group, which clean_post_cache() leaves alone.
-		 */
-		public function test_reload_reads_fresh_meta_on_the_posts_store(): void {
-			$order = wc_get_order( 42 );
-			// Another request writes the order after this request loaded it.
-			$this->row['meta']['_stripe_terminal_payment_intent_id'] = 'pi_newer';
-
-			$fresh = OrderCompletion::reload_order( $order );
-
-			$this->assertSame( 'pi_newer', $fresh->get_meta( '_stripe_terminal_payment_intent_id' ) );
+			try {
+				$this->run_order_pay();
+				$this->fail( 'Free\'s exception must reach WooCommerce\'s pay action' );
+			} catch ( Ledger_Persistence_Exception $e ) {
+				$this->assertSame( 'WCPOS order could not be read.', $e->getMessage() );
+			}
+			$this->assertSame( 0, $this->payment_complete_calls );
+			$this->assertSame( 'pending', $this->row['status'] );
 		}
 
 		private function in_request( string $request ): void {
@@ -682,14 +538,7 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 				)
 			);
 			$time    = time();
-			Functions\when( 'get_option' )->alias(
-				function ( $name, $fallback = false ) use ( $secret ) {
-					if ( 'home' === $name ) {
-						return 'https://store.test';
-					}
-					return 'woocommerce_stripe_terminal_for_woocommerce_settings' === $name ? array( 'webhook_secret' => $secret ) : array();
-				}
-			);
+			$this->settings['webhook_secret'] = $secret;
 			Functions\when( 'rest_ensure_response' )->returnArg();
 			$request = \Mockery::mock( \WP_REST_Request::class );
 			$request->shouldReceive( 'get_body' )->andReturn( $payload );

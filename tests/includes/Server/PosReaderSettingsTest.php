@@ -163,40 +163,33 @@ class PosReaderSettingsTest extends ServerTestCase {
 		);
 	}
 
-	/** Save mirrors saved values and replaces shrunk lists. */
+	/** Save hands the saved reader choices to Pro's writer, replacing the stored ones. */
 	public function test_save_mirrors_saved_values_and_replaces_shrunk_lists(): void {
 		$this->pro();
-		$this->options[ self::FREE_OPTION ] = array(
-			'gateways' => array( 'cash' => array( 'enabled' => true ) ),
-			'default' => 'cash',
-		);
+		$GLOBALS['stwc_reader_saves'] = array();
 		$gateway = $this->gateway();
 		$gateway->init_form_fields();
 		$gateway->form_fields['allowed_readers'] = array( 'type' => 'multiselect' );
 		$_POST[ $gateway->get_field_key( 'default_reader' ) ] = 'tmr_a';
-		$_POST[ $gateway->get_field_key( 'allowed_readers' ) ] = array(
-			2 => 'tmr_a',
-			4 => '',
-			6 => 'tmr_b',
-			7 => false,
-			9 => 12,
-		);
+		$_POST[ $gateway->get_field_key( 'allowed_readers' ) ] = array( 'tmr_a', 'tmr_b' );
 		$_POST[ $gateway->get_field_key( 'lock_to_default' ) ] = '1';
 		$this->assertTrue( $gateway->process_admin_options() );
 		$this->assertSame(
 			array(
-				'gateways' => array(
-					'cash' => array( 'enabled' => true ),
-					Settings::GATEWAY_ID => array(
+				array(
+					Settings::GATEWAY_ID,
+					array(
 						'default_reader' => 'tmr_a',
 						'allowed_readers' => array( 'tmr_a', 'tmr_b' ),
 						'lock_to_default' => true,
 					),
+					true,
 				),
-				'default' => 'cash',
 			),
-			$this->options[ self::FREE_OPTION ]
+			$GLOBALS['stwc_reader_saves']
 		);
+		$this->assertArrayNotHasKey( self::FREE_OPTION, $this->options, 'the extension no longer writes Free\'s gateway settings option itself' );
+		$GLOBALS['stwc_reader_saves'] = array();
 		$_POST[ $gateway->get_field_key( 'default_reader' ) ] = '';
 		$_POST[ $gateway->get_field_key( 'allowed_readers' ) ] = array( 'tmr_b' );
 		$gateway->process_admin_options();
@@ -206,13 +199,15 @@ class PosReaderSettingsTest extends ServerTestCase {
 				'allowed_readers' => array( 'tmr_b' ),
 				'lock_to_default' => false,
 			),
-			$this->options[ self::FREE_OPTION ]['gateways'][ Settings::GATEWAY_ID ]
+			$GLOBALS['stwc_reader_saves'][0][1],
+			'a shrunk list replaces the stored one, and a lock with no default reader is no lock'
 		);
 	}
 
 	/** Failed fetch preserves saved values on save. */
 	public function test_failed_fetch_preserves_saved_values_on_save(): void {
 		$this->pro();
+		$GLOBALS['stwc_reader_saves'] = array();
 		$this->options[ self::GATEWAY_OPTION ]['test_secret_key'] = 'sk_test_fake';
 		$this->options[ self::GATEWAY_OPTION ]['allowed_readers'] = array( 'tmr_saved' );
 		$service = \Mockery::mock( 'overload:' . StripeTerminalService::class );
@@ -223,13 +218,14 @@ class PosReaderSettingsTest extends ServerTestCase {
 		$_POST[ $gateway->get_field_key( 'default_reader' ) ] = 'tmr_saved';
 		$gateway->process_admin_options();
 		$this->assertSame( array( 'tmr_saved' ), $this->options[ self::GATEWAY_OPTION ]['allowed_readers'] );
-		$this->assertSame( 'tmr_saved', $this->options[ self::FREE_OPTION ]['gateways'][ Settings::GATEWAY_ID ]['default_reader'] );
-		$this->assertSame( array( 'tmr_saved' ), $this->options[ self::FREE_OPTION ]['gateways'][ Settings::GATEWAY_ID ]['allowed_readers'] );
+		$this->assertSame( 'tmr_saved', $GLOBALS['stwc_reader_saves'][0][1]['default_reader'] );
+		$this->assertSame( array( 'tmr_saved' ), $GLOBALS['stwc_reader_saves'][0][1]['allowed_readers'] );
 	}
 
 	/** Without pro only gateway settings are written. */
 	public function test_without_pro_only_gateway_settings_are_written(): void {
 		$this->pro( false );
+		$GLOBALS['stwc_reader_saves'] = array();
 		$gateway = $this->gateway();
 		$gateway->init_form_fields();
 		$_POST[ $gateway->get_field_key( 'default_reader' ) ] = 'tmr_a';
@@ -238,35 +234,34 @@ class PosReaderSettingsTest extends ServerTestCase {
 		Pos_Reader_Settings::mirror( array( 'default_reader' => 'tmr_a' ) );
 		Pos_Reader_Settings::migrate_once();
 		$this->assertSame( $before, $this->options );
+		$this->assertSame( array(), $GLOBALS['stwc_reader_saves'] );
 		$this->assertArrayNotHasKey( self::FREE_OPTION, $this->options );
 		$this->assertSame( 'tmr_a', $this->options[ self::GATEWAY_OPTION ]['default_reader'] );
 	}
 
-	/** Migration seeds once without overwriting existing settings. */
+	/** Migration seeds once, through the writer's fill-missing mode, without overwriting existing settings. */
 	public function test_migration_seeds_once_without_overwriting_existing_settings(): void {
 		$this->pro();
+		$GLOBALS['stwc_reader_saves'] = array();
 		$this->options[ self::GATEWAY_OPTION ] += array(
 			'default_reader' => 'tmr_a',
 			'allowed_readers' => array( 'tmr_a' ),
 			'lock_to_default' => 'yes',
 		);
-		$this->options[ self::FREE_OPTION ] = array(
-			'gateways' => array(
-				Settings::GATEWAY_ID => array(
-					'allowed_readers' => array( 'tmr_existing' ),
-					'enabled' => true,
-				),
-			),
-		);
 		Pos_Reader_Settings::migrate_once();
 		$this->assertSame(
 			array(
-				'allowed_readers' => array( 'tmr_existing' ),
-				'enabled' => true,
-				'default_reader' => 'tmr_a',
-				'lock_to_default' => true,
+				array(
+					Settings::GATEWAY_ID,
+					array(
+						'default_reader' => 'tmr_a',
+						'allowed_readers' => array( 'tmr_a' ),
+						'lock_to_default' => true,
+					),
+					false,
+				),
 			),
-			$this->options[ self::FREE_OPTION ]['gateways'][ Settings::GATEWAY_ID ]
+			$GLOBALS['stwc_reader_saves']
 		);
 		$this->assertContains( STWC_VERSION, $this->options );
 		$this->options[ self::GATEWAY_OPTION ]['default_reader'] = 'tmr_new';
@@ -279,5 +274,6 @@ class PosReaderSettingsTest extends ServerTestCase {
 		);
 		Pos_Reader_Settings::migrate_once();
 		$this->assertSame( $before, $this->options );
+		$this->assertCount( 1, $GLOBALS['stwc_reader_saves'], 'a second migration does not write' );
 	}
 }

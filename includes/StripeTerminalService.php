@@ -9,6 +9,7 @@ namespace WCPOS\WooCommercePOS\StripeTerminal;
 
 use Exception;
 use WC_Order;
+use WCPOS\WooCommercePOS\Payments\Contract\Ledger;
 use WCPOS\WooCommercePOS\StripeTerminal\Abstracts\StripeErrorHandler;
 use WCPOS\WooCommercePOS\StripeTerminal\Utils\CurrencyConverter;
 use WCPOS\WooCommercePOS\StripeTerminal\Utils\TipClaimBusyException;
@@ -1374,7 +1375,8 @@ class StripeTerminalService {
 			}
 
 			if ( $latest_charge && $latest_charge->paid && 'succeeded' === $payment_intent->status ) {
-				$order = OrderCompletion::reload_order( $order );
+				// Storage's copy, past this request's caches; Free throws for an order it cannot read.
+				$order = Ledger::instance()->fresh( (int) $order->get_id() );
 			}
 
 				// If we found a fully succeeded PaymentIntent and charge but the order isn't paid yet, save metadata.
@@ -1494,8 +1496,9 @@ class StripeTerminalService {
 			// Update order from payment intent.
 			$this->update_order_from_payment_intent( $order, $payment_intent );
 
-			// Complete the payment.
-		OrderCompletion::complete( $order, $payment_intent->id );
+			// Complete the payment through Pro's host step; an order storage cannot read throws to the
+			// catch in handle_webhook().
+		wcpos_pro_complete_order( (int) $order->get_id(), Settings::GATEWAY_ID, Settings::get_gateway_title(), (string) $payment_intent->id );
 
 		return array(
 			'success'  => true,
