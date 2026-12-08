@@ -951,7 +951,7 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 		}
 		return $status < 500 && 429 !== $status && ( in_array( $status, array( 401, 403 ), true )
 			|| ( 'reader_busy' === $error->get_error_code() && ! empty( $data['current_payment_intent_id'] ) )
-			|| in_array( $data['stripe_code'] ?? '', array( 'terminal_reader_offline', 'terminal_reader_busy', 'terminal_reader_hardware_fault', 'terminal_reader_invalid_location_for_payment', 'intent_invalid_state', 'resource_missing' ), true ) );
+			|| in_array( $data['stripe_code'] ?? '', array( 'terminal_reader_offline', 'terminal_reader_busy', 'terminal_reader_hardware_fault', 'terminal_reader_invalid_location_for_payment', 'intent_invalid_state', 'resource_missing', 'stripe_moto_not_enabled' ), true ) );
 	}
 
 	/**
