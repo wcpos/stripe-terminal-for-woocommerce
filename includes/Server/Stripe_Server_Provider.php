@@ -137,20 +137,6 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 				return new \WP_Error( 'wcpos_order_not_found', __( 'Order not found.', 'stripe-terminal-for-woocommerce' ), array( 'status' => 404 ) );
 			}
 			$moto = true === ( $row['field_values']['moto'] ?? false );
-			if ( $moto ) {
-				// The row's values were validated by the Free that minted it; the store setting and the
-				// reader's real hardware are rechecked here, before anything is created.
-				if ( ! self::moto_enabled() ) {
-					return new \WP_Error( 'stripe_moto_disabled', __( 'Phone orders (MOTO) are turned off for Stripe Terminal.', 'stripe-terminal-for-woocommerce' ), array( 'status' => 400 ) );
-				}
-				$reader = $this->service->get_reader( $reader_id );
-				if ( is_wp_error( $reader ) ) {
-					return self::error( $reader );
-				}
-				if ( ! in_array( $reader['device_type'] ?? '', self::MOTO_DEVICE_TYPES, true ) ) {
-					return new \WP_Error( 'stripe_moto_reader_unsupported', __( 'This reader cannot key in phone orders (MOTO).', 'stripe-terminal-for-woocommerce' ), array( 'status' => 400 ) );
-				}
-			}
 			$intent = $this->service->create_server_payment_intent(
 				CurrencyConverter::convert_to_stripe_amount( $row['amount'], $row['currency'] ),
 				strtolower( $row['currency'] ),
@@ -175,9 +161,45 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 				// A definite refusal answers 400 so the till ends the leg and shows it; a 5xx is retried as a lost connection.
 				return self::unanswered( $intent ) || self::idempotency_conflict( $intent ) ? $this->indeterminate( 'stripe_create_unanswered', $intent->get_error_message() ) : self::error( $intent, 'stripe_api_error', self::refused( $intent, false ) ? 400 : 502 );
 			}
-			// Written BEFORE the dispatch: a warm scheduled during this request must not replace the action.
-			update_option( 'stwc_payment_dispatch_at', time(), false );
-			$result = $this->service->process_payment_intent( $reader_id, $intent['id'], array( 'enable_customer_cancellation' => true ) + ( $moto ? array( 'moto' => true ) : array() ), $intent, $order );
+			$refusal = null;
+			if ( $moto ) {
+				// The row's values were validated by the Free that minted it; the store setting and the
+				// reader's real hardware are rechecked here. Only after the create: on a replay of this
+				// row the first attempt's intent may be live or paid, so a refusal goes through the tail below.
+				if ( ! self::moto_enabled() ) {
+					$refusal = new \WP_Error(
+						'stripe_moto_disabled',
+						__( 'Phone orders (MOTO) are turned off for Stripe Terminal.', 'stripe-terminal-for-woocommerce' ),
+						array(
+							'status' => 400,
+							'stripe_code' => 'stripe_moto_disabled',
+						)
+					);
+				} else {
+					$reader = $this->service->get_reader( $reader_id );
+					if ( is_wp_error( $reader ) && ( self::unanswered( $reader ) || 429 === (int) ( $reader->get_error_data()['status'] ?? 0 ) ) ) {
+						// Nothing is dispatched; the replay re-reads the reader.
+						return $this->indeterminate( 'stripe_moto_reader_unanswered', $reader->get_error_message() );
+					}
+					if ( is_wp_error( $reader ) ) {
+						$refusal = $reader;
+					} elseif ( ! in_array( $reader['device_type'] ?? '', self::MOTO_DEVICE_TYPES, true ) ) {
+						$refusal = new \WP_Error(
+							'stripe_moto_reader_unsupported',
+							__( 'This reader cannot key in phone orders (MOTO).', 'stripe-terminal-for-woocommerce' ),
+							array(
+								'status' => 400,
+								'stripe_code' => 'stripe_moto_reader_unsupported',
+							)
+						);
+					}
+				}
+			}
+			if ( null === $refusal ) {
+				// Written BEFORE the dispatch: a warm scheduled during this request must not replace the action.
+				update_option( 'stwc_payment_dispatch_at', time(), false );
+			}
+			$result = $refusal ?? $this->service->process_payment_intent( $reader_id, $intent['id'], array( 'enable_customer_cancellation' => true ) + ( $moto ? array( 'moto' => true ) : array() ), $intent, $order );
 			if ( is_wp_error( $result ) ) {
 				// Dispatch may have landed despite the error, and on a replay the intent may already be
 				// paid: read before deciding, and never retire an intent that may carry money.
@@ -190,6 +212,9 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 				$action = is_wp_error( $reader ) ? array() : ( $reader['action'] ?? array() );
 				if ( ( $action['process_payment_intent']['payment_intent'] ?? null ) === $intent['id']
 					&& in_array( $action['status'] ?? '', array( 'in_progress', 'succeeded' ), true ) ) {
+					if ( $moto ) {
+						$this->mark_moto( $order, $reader_id );
+					}
 					return array(
 						'ref' => $intent['id'],
 						'expires_at' => null,
@@ -201,6 +226,9 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 				}
 				if ( in_array( $again['status'], array( 'succeeded', 'requires_capture', 'processing' ), true ) ) {
 					// The reader has moved on but this intent was paid: polling settles it.
+					if ( $moto ) {
+						$this->mark_moto( $order, $reader_id );
+					}
 					return array(
 						'ref' => $intent['id'],
 						'expires_at' => null,
@@ -217,13 +245,10 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 				}
 				$cancelled = $this->cancel_best_effort( $intent['id'] );
 				// Only a refusal whose intent Stripe confirmed cancelled can never be paid: that ends the leg with a 400.
-				return self::error( $result, 'stripe_api_error', $cancelled && self::refused( $result, true ) ? 400 : 502 );
+				return self::error( $result, 'stripe_api_error', $cancelled && ( self::refused( $result, true ) || null !== $refusal ) ? 400 : 502 );
 			}
 			if ( $moto ) {
-				$order->update_meta_data( '_stripe_terminal_moto', 'yes' );
-				/* translators: %s: Stripe reader ID. */
-				$order->add_order_note( sprintf( __( 'Phone order (keyed in on the reader) sent to reader %s.', 'stripe-terminal-for-woocommerce' ), $reader_id ) );
-				$order->save();
+				$this->mark_moto( $order, $reader_id );
 			}
 			return array(
 				'ref' => $intent['id'],
@@ -966,6 +991,23 @@ class Stripe_Server_Provider extends \WCPOS\WooCommercePOSPro\Payments\Server\Ab
 	 */
 	private static function idempotency_conflict( \WP_Error $error ): bool {
 		return 409 === (int) ( $error->get_error_data()['status'] ?? 0 );
+	}
+
+	/**
+	 * Mark the order as a phone order keyed in on the reader.
+	 *
+	 * @param \WC_Order $order     Order.
+	 * @param string    $reader_id Reader the intent was sent to.
+	 */
+	private function mark_moto( $order, string $reader_id ): void {
+		try {
+			$order->update_meta_data( '_stripe_terminal_moto', 'yes' );
+			/* translators: %s: Stripe reader ID. */
+			$order->add_order_note( sprintf( __( 'Phone order (keyed in on the reader) sent to reader %s.', 'stripe-terminal-for-woocommerce' ), $reader_id ) );
+			$order->save();
+		} catch ( \Throwable $e ) { // Bookkeeping must never cancel an intent that was dispatched.
+			return;
+		}
 	}
 
 	/**
