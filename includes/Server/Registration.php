@@ -63,6 +63,27 @@ final class Registration {
 				20,
 				2
 			);
+			// MOTO on the reader tile: one reader-scoped checkbox, declared only when the store allows
+			// phone orders and Free speaks payments contract 1.4.
+			add_filter(
+				'wcpos_payment_method_fields',
+				static function ( $fields, \WC_Payment_Gateway $gateway ) {
+					if ( Settings::GATEWAY_ID !== $gateway->id || ! Stripe_Server_Provider::moto_on_reader_tile() ) {
+						return $fields;
+					}
+					$fields                 = is_array( $fields ) ? $fields : array( 'components' => array() );
+					$fields['components'][] = array(
+						'component' => 'checkbox',
+						'id'        => 'moto',
+						'scope'     => 'reader',
+						'label'     => __( 'Phone order: key the card in on the reader', 'stripe-terminal-for-woocommerce' ),
+						'default'   => false,
+					);
+					return $fields;
+				},
+				10,
+				2
+			);
 			self::$registered = true;
 		}
 		return true;
