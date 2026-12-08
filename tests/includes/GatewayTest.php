@@ -592,64 +592,6 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$this->assertStringContainsString( 'sk_test_ or rk_test_', $test );
 		}
 
-		/**
-		 * Claim an empty payment method with the configured title.
-		 *
-		 * @dataProvider gateway_title_provider
-		 * @param array  $settings Gateway settings.
-		 * @param string $title Expected gateway title.
-		 */
-		public function test_claim_order_gateway_sets_empty_method_and_title( array $settings, string $title ): void {
-			Functions\when( 'get_option' )->justReturn( $settings );
-			Functions\when( '__' )->returnArg();
-			$order = \Mockery::mock( \WC_Order::class );
-			$order->shouldReceive( 'get_payment_method' )->once()->andReturn( '' );
-			$order->shouldReceive( 'set_payment_method' )->once()->with( 'stripe_terminal_for_woocommerce' );
-			$order->shouldReceive( 'set_payment_method_title' )->once()->with( $title );
-			$order->shouldNotReceive( 'save' );
-
-			Gateway::claim_order_gateway( $order );
-			$this->addToAssertionCount( \Mockery::getContainer()->mockery_getExpectationCount() );
-		}
-
-		/** Gateway title provider. */
-		public function gateway_title_provider(): array {
-			return array(
-				'configured' => array( array( 'title' => 'Card reader' ), 'Card reader' ),
-				'empty'      => array( array( 'title' => '' ), 'Stripe Terminal' ),
-				'missing'    => array( array(), 'Stripe Terminal' ),
-			);
-		}
-
-		/** Claim order gateway sets empty title for existing gateway. */
-		public function test_claim_order_gateway_sets_empty_title_for_existing_gateway(): void {
-			Functions\when( 'get_option' )->justReturn( array( 'title' => 'Card reader' ) );
-			Functions\when( '__' )->returnArg();
-			$order = \Mockery::mock( \WC_Order::class );
-			$order->shouldReceive( 'get_payment_method' )->once()->andReturn( 'stripe_terminal_for_woocommerce' );
-			$order->shouldReceive( 'get_payment_method_title' )->andReturn( '' );
-			$order->shouldReceive( 'set_payment_method' )->once()->with( 'stripe_terminal_for_woocommerce' );
-			$order->shouldReceive( 'set_payment_method_title' )->once()->with( 'Card reader' );
-			$order->shouldNotReceive( 'save' );
-
-			Gateway::claim_order_gateway( $order );
-			$this->addToAssertionCount( \Mockery::getContainer()->mockery_getExpectationCount() );
-		}
-
-		/** Claim order gateway preserves existing gateway and custom title. */
-		public function test_claim_order_gateway_preserves_existing_gateway_and_custom_title(): void {
-			$order = \Mockery::mock( \WC_Order::class );
-			$order->shouldReceive( 'get_payment_method' )->once()->andReturn( 'stripe_terminal_for_woocommerce' );
-			$order->shouldReceive( 'get_payment_method_title' )->andReturn( 'Custom terminal title' );
-			$order->shouldNotReceive( 'set_payment_method' );
-			$order->shouldNotReceive( 'set_payment_method_title' );
-			$order->shouldNotReceive( 'save' );
-			Functions\expect( 'get_option' )->never();
-
-			Gateway::claim_order_gateway( $order );
-			$this->assertSame( 'Custom terminal title', $order->get_payment_method_title() );
-		}
-
 		/** Enqueue payment scripts uses pos cashier nonce for pos orders. */
 		public function test_enqueue_payment_scripts_uses_pos_cashier_nonce_for_pos_orders(): void {
 			$gateway = ( new \ReflectionClass( Gateway::class ) )->newInstanceWithoutConstructor();
@@ -1538,8 +1480,6 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 
 		/** Process payment completes order when terminal meta succeeded. */
 		public function test_process_payment_completes_order_when_terminal_meta_succeeded(): void {
-			$GLOBALS['wpdb'] = new \WCPOS\WooCommercePOS\StripeTerminal\Tests\Support\FakeWpdb();
-			Functions\when( 'clean_post_cache' )->justReturn( null );
 			Functions\when( 'wp_generate_uuid4' )->justReturn( 'uuid-test' );
 			Functions\when( 'wp_json_encode' )->alias( 'json_encode' );
 			$gateway = new class() extends Gateway {
@@ -1567,7 +1507,6 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$order->shouldReceive( 'get_id' )->andReturn( 42 );
 			$order->shouldReceive( 'get_payment_method' )->andReturn( 'stripe_terminal_for_woocommerce' );
 			$order->shouldReceive( 'get_payment_method_title' )->andReturn( 'Stripe Terminal' );
-			$order->shouldReceive( 'set_transaction_id' )->with( 'ch_123' )->once();
 			$order->shouldReceive( 'payment_complete' )->with( 'ch_123' )->once();
 			$order->shouldReceive( 'add_order_note' )->once();
 

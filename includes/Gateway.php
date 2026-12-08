@@ -77,25 +77,6 @@ class Gateway extends WC_Payment_Gateway {
 	}
 
 	/**
-	 * Claim terminal orders that bypass the pay form so POS uses this gateway's
-	 * order status during payment_complete() and WooCommerce routes refunds here.
-	 * Claim only at completion so an abandoned terminal attempt cannot leave this
-	 * gateway on an order that is then paid another way.
-	 *
-	 * @param \WC_Order $order The order to claim; the caller handles saving.
-	 */
-	public static function claim_order_gateway( \WC_Order $order ): void {
-		if ( self::GATEWAY_ID === $order->get_payment_method() && '' !== $order->get_payment_method_title() ) {
-			return;
-		}
-
-		$settings = Settings::get_gateway_settings();
-		$title    = ! empty( $settings['title'] ) ? $settings['title'] : __( 'Stripe Terminal', 'stripe-terminal-for-woocommerce' );
-		$order->set_payment_method( self::GATEWAY_ID );
-		$order->set_payment_method_title( $title );
-	}
-
-	/**
 	 * Initialize gateway form fields.
 	 */
 	public function init_form_fields(): void {
@@ -583,14 +564,16 @@ class Gateway extends WC_Payment_Gateway {
 		$payment_status    = $order->get_meta( '_stripe_terminal_payment_status' );
 
 		if ( $payment_intent_id && $charge_id && 'succeeded' === $payment_status ) {
-				// We have successful payment metadata, complete the order.
-			$completion = OrderCompletion::complete( $order, $charge_id );
-			if ( OrderCompletion::BUSY === $completion ) {
+			// We have successful payment metadata: complete the order through Pro's host step (Free's order
+			// lock, a storage read, the paid check, the claim). An order storage cannot read throws Free's
+			// Ledger_Persistence_Exception to WooCommerce's pay action, which shows it as an error notice.
+			$completion = wcpos_pro_complete_order( (int) $order->get_id(), self::GATEWAY_ID, Settings::get_gateway_title(), (string) $charge_id );
+			if ( 'busy' === $completion ) {
 				wc_add_notice( __( 'Payment is processing, please try again.', 'stripe-terminal-for-woocommerce' ), 'error' );
 				return array( 'result' => 'failure' );
 			}
 
-			if ( OrderCompletion::COMPLETED === $completion ) {
+			if ( 'completed' === $completion ) {
 				// Add order note.
 				/* translators: 1: Payment intent ID, 2: charge ID. */
 				$order_note = __( 'Order processed via Stripe Terminal. Payment Intent: %1$s, Charge: %2$s', 'stripe-terminal-for-woocommerce' );
@@ -633,13 +616,13 @@ class Gateway extends WC_Payment_Gateway {
 				$charge_id         = $status_result['charge']['id'];
 				$payment_intent_id = $status_result['payment_intent']['id'];
 
-				$completion = OrderCompletion::complete( $order, $charge_id );
-				if ( OrderCompletion::BUSY === $completion ) {
+				$completion = wcpos_pro_complete_order( (int) $order->get_id(), self::GATEWAY_ID, Settings::get_gateway_title(), (string) $charge_id );
+				if ( 'busy' === $completion ) {
 					wc_add_notice( __( 'Payment is processing, please try again.', 'stripe-terminal-for-woocommerce' ), 'error' );
 					return array( 'result' => 'failure' );
 				}
 
-				if ( OrderCompletion::COMPLETED === $completion ) {
+				if ( 'completed' === $completion ) {
 					// Add order note.
 					/* translators: 1: Payment intent ID, 2: charge ID. */
 					$order_note = __( 'Order processed via Stripe Terminal (API check). Payment Intent: %1$s, Charge: %2$s', 'stripe-terminal-for-woocommerce' );

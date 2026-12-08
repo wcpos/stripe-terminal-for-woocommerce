@@ -17,6 +17,8 @@ require_once __DIR__ . '/../../stubs/class-wc-payment-gateway.php';
  */
 class TipReconcilerTest extends TestCase {
 	private $previous_wpdb;
+	/** The order storage holds (Free's Ledger::fresh() reads it): the test's first tip order. */
+	private $storage;
 	protected function setUp(): void {
 		parent::setUp();
 		Monkey\setUp();
@@ -26,8 +28,8 @@ class TipReconcilerTest extends TestCase {
 		Functions\when( 'wp_json_encode' )->alias( 'json_encode' );
 		$this->previous_wpdb = $GLOBALS['wpdb'] ?? null;
 		$GLOBALS['wpdb'] = new \WCPOS\WooCommercePOS\StripeTerminal\Tests\Support\FakeWpdb();
-		Functions\when( 'wc_get_order' )->justReturn( null );
-		Functions\when( 'clean_post_cache' )->justReturn( null );
+		$this->storage = null;
+		Functions\when( 'wc_get_order' )->alias( fn() => $this->storage );
 	}
 
 	protected function tearDown(): void {
@@ -170,8 +172,6 @@ class TipReconcilerTest extends TestCase {
 		$order->shouldReceive( 'is_paid' )->andReturnUsing( fn() => $state->paid );
 		$order->shouldReceive( 'get_status' )->andReturn( 'pending' );
 		$order->shouldReceive( 'delete_meta_data' )->with( '_stripe_terminal_moto' );
-		$order->shouldReceive( 'read_meta_data' )->with( true );
-		$order->shouldReceive( 'set_transaction_id' )->with( $webhook_race ? 'pi_recovered_tip' : 'ch_recovered_tip' );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'stripe_terminal_for_woocommerce' );
 		$order->shouldReceive( 'get_payment_method_title' )->andReturn( 'Stripe Terminal' );
 		$order->shouldReceive( 'payment_complete' )->once()->with( $webhook_race ? 'pi_recovered_tip' : 'ch_recovered_tip' )->andReturnUsing( function () use ( $state ) {
@@ -198,7 +198,7 @@ class TipReconcilerTest extends TestCase {
 			$checked_order->shouldReceive( 'get_status' )->andReturn( 'pending' );
 			$checked_order->shouldReceive( 'delete_meta_data' )->with( '_stripe_terminal_moto' );
 		}
-		Functions\when( 'clean_post_cache' )->justReturn( null );
+		Functions\when( 'get_option' )->justReturn( array() );
 
 		$service = new \WCPOS\WooCommercePOS\StripeTerminal\StripeTerminalService( 'sk_test_status_key' );
 		$client  = \Mockery::mock( \Stripe\HttpClient\ClientInterface::class );
@@ -245,7 +245,7 @@ class TipReconcilerTest extends TestCase {
 			$this->assertCount( 1, $state->fees );
 			$this->assertSame( ! $webhook_race, $result['metadata_saved'] );
 			// Complete through the same boundary used by Gateway::process_payment().
-			$this->assertSame( $webhook_race ? 'already_paid' : 'completed', \WCPOS\WooCommercePOS\StripeTerminal\OrderCompletion::complete( $order, $result['charge']['id'] ) );
+			$this->assertSame( $webhook_race ? 'already_paid' : 'completed', wcpos_pro_complete_order( 42, 'stripe_terminal_for_woocommerce', 'Stripe Terminal', $result['charge']['id'] ) );
 			$this->assertSame( 12.5, $state->completed_total );
 			$this->assertCount( 1, $state->fees );
 			$this->assertSame( 'Tip', $state->fees[0]->name );
@@ -371,8 +371,8 @@ class TipReconcilerTest extends TestCase {
 			'save_count' => 0,
 		);
 		$order = \Mockery::mock( 'WC_Order' );
+		$this->storage = $this->storage ?? $order;
 		$order->shouldReceive( 'get_id' )->andReturn( 42 );
-		$order->shouldReceive( 'read_meta_data' )->with( true );
 		$order->shouldReceive( 'get_meta' )->andReturnUsing( function ( $key ) use ( $state ) {
 			$value = $state->meta[ $key ] ?? '';
 			if ( '_stripe_terminal_tip_payment_intent_id' === $key && isset( $state->during_tip_read ) ) {

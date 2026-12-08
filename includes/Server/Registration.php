@@ -11,8 +11,11 @@ use WCPOS\WooCommercePOS\StripeTerminal\Settings;
 
 /** Register the server and device providers with Pro. */
 final class Registration {
-	/** First Pro release the extension runs on: the shared payments base and the order-pay panel. */
-	public const REQUIRED_PRO_VERSION = '2.0.0';
+	/**
+	 * First Pro release the extension runs on: the shared payments base and the order-pay panel (2.0.0),
+	 * wcpos_pro_complete_order(), wcpos_pro_save_reader_settings() and Free's public Ledger::fresh() (2.0.9).
+	 */
+	public const REQUIRED_PRO_VERSION = '2.0.9';
 
 	/**
 	 * Avoid registering twice in the same request.
