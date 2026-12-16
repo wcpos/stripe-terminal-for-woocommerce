@@ -132,7 +132,7 @@ class StripeServerProviderCreateActionTest extends ServerTestCase {
 	public function test_create_error_does_not_dispatch(): void {
 		$this->order();
 		$provider = $this->provider( array( $this->error( 'parameter_invalid_integer' ) ) );
-		$this->assert_provider_error( $provider->create_reader_action( $this->row(), 'tmr_test' ), 'parameter_invalid_integer' );
+		$this->assert_provider_error( $provider->create_reader_action( $this->row(), 'tmr_test' ), 'parameter_invalid_integer', 400 );
 		$this->assertCount( 1, $this->http->requests );
 	}
 
@@ -154,6 +154,117 @@ class StripeServerProviderCreateActionTest extends ServerTestCase {
 		$this->assertStringContainsString( 'Currency CAD is not supported', $error->get_error_message() );
 		$this->assertCount( 1, $this->http->requests );
 		$this->assertStringEndsWith( '/account', $this->http->requests[0]['url'] );
+	}
+
+	/** @dataProvider refused_creates */
+	public function test_refused_create_answers_400( int $status, string $code ): void {
+		$this->order();
+		$answer = array_replace( $this->error( $code ), array( 'status' => $status ) );
+		$error = $this->provider( array( $answer ) )->create_reader_action( $this->row(), 'tmr_test' );
+		$this->assert_provider_error( $error, $code, 400 );
+		$this->assertSame( 'Stripe refused', $error->get_error_message() );
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 1, $this->http->requests );
+	}
+
+	public static function refused_creates(): array {
+		return array( array( 400, 'parameter_invalid_integer' ), array( 404, 'resource_missing' ) );
+	}
+
+	/** @dataProvider key_refused_creates */
+	public function test_create_refused_for_the_key_keeps_502( int $status, string $message ): void {
+		$this->order();
+		$answer = array( 'status' => $status, 'body' => array( 'error' => array( 'type' => 'invalid_request_error', 'message' => $message ) ) );
+		$error = $this->provider( array( $answer ) )->create_reader_action( $this->row(), 'tmr_test' );
+		$this->assert_provider_error( $error, 'stripe_api_error' );
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 1, $this->http->requests );
+	}
+
+	public static function key_refused_creates(): array {
+		return array( array( 401, 'Invalid API Key provided: sk_test_****fake' ), array( 403, 'The provided key does not have access to this resource.' ) );
+	}
+
+	public function test_rate_limited_create_keeps_502(): void {
+		$this->order();
+		$answer = array( 'status' => 429, 'body' => array( 'error' => array( 'type' => 'invalid_request_error', 'code' => 'rate_limit', 'message' => 'Too many requests' ) ) );
+		$error = $this->provider( array( $answer ) )->create_reader_action( $this->row(), 'tmr_test' );
+		$this->assert_provider_error( $error, 'rate_limit' );
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 1, $this->http->requests );
+	}
+
+	/** @dataProvider refused_dispatches */
+	public function test_refused_dispatch_answers_400_once_the_intent_is_cancelled( string $expected_code ): void {
+		$this->order();
+		$answer = 'stripe_api_error' === $expected_code ? array( 'status' => 403, 'body' => array( 'error' => array( 'type' => 'invalid_request_error', 'message' => 'The provided key does not have the required permissions for this endpoint.' ) ) ) : $this->error( $expected_code );
+		$provider = $this->provider( array( $this->ok( $this->intent() ), $answer, $this->ok( array( 'id' => 'tmr_test', 'action' => null ) ), $this->ok( $this->intent() ), $this->ok( $this->intent( array( 'status' => 'canceled' ) ) ) ) );
+		$error = $provider->create_reader_action( $this->row(), 'tmr_test' );
+		$this->assert_provider_error( $error, $expected_code, 400 );
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 5, $this->http->requests );
+		$this->assertStringEndsWith( '/payment_intents/pi_test/cancel', $this->http->requests[4]['url'] );
+	}
+
+	public static function refused_dispatches(): array {
+		return array( array( 'terminal_reader_offline' ), array( 'terminal_reader_hardware_fault' ), array( 'terminal_reader_invalid_location_for_payment' ), array( 'intent_invalid_state' ), array( 'resource_missing' ), array( 'stripe_api_error' ) );
+	}
+
+	public function test_dispatch_to_a_reader_busy_with_another_payment_answers_400(): void {
+		$this->order();
+		$reader = $this->ok( array( 'id' => 'tmr_test', 'action' => array( 'status' => 'in_progress', 'process_payment_intent' => array( 'payment_intent' => 'pi_other' ) ) ) );
+		$provider = $this->provider( array( $this->ok( $this->intent() ), $this->error( 'terminal_reader_busy' ), $reader, $reader, $this->ok( $this->intent() ), $this->ok( $this->intent( array( 'status' => 'canceled' ) ) ) ) );
+		$error = $provider->create_reader_action( $this->row(), 'tmr_test' );
+		$this->assert_provider_error( $error, 'stripe_api_error', 400 );
+		$this->assertSame( 'This terminal is already processing another payment. Complete or cancel that payment before starting a new one.', $error->get_error_message() );
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 6, $this->http->requests );
+		$this->assertStringEndsWith( '/payment_intents/pi_test/cancel', $this->http->requests[5]['url'] );
+	}
+
+	public function test_reader_still_busy_after_the_retry_answers_400(): void {
+		$this->order();
+		$reader = $this->ok( array( 'id' => 'tmr_test', 'action' => null ) );
+		$provider = $this->provider( array( $this->ok( $this->intent() ), $this->error( 'terminal_reader_busy' ), $reader, $this->error( 'terminal_reader_busy' ), $reader, $this->ok( $this->intent() ), $this->ok( $this->intent( array( 'status' => 'canceled' ) ) ) ) );
+		$error = $provider->create_reader_action( $this->row(), 'tmr_test' );
+		$this->assert_provider_error( $error, 'terminal_reader_busy', 400 );
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 7, $this->http->requests );
+		$this->assertStringEndsWith( '/payment_intents/pi_test/cancel', $this->http->requests[6]['url'] );
+	}
+
+	public function test_refused_dispatch_whose_cancel_did_not_land_keeps_502(): void {
+		$this->order();
+		$provider = $this->provider( array( $this->ok( $this->intent() ), $this->error( 'terminal_reader_offline' ), $this->ok( array( 'id' => 'tmr_test', 'action' => null ) ), $this->ok( $this->intent() ), \Stripe\Exception\ApiConnectionException::factory( 'Connection lost' ) ) );
+		$error = $provider->create_reader_action( $this->row(), 'tmr_test' );
+		$this->assert_provider_error( $error, 'terminal_reader_offline' );
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 5, $this->http->requests );
+	}
+
+	public function test_timed_out_dispatch_keeps_502(): void {
+		$this->order();
+		$timeout = array( 'status' => 400, 'body' => array( 'error' => array( 'type' => 'invalid_request_error', 'code' => 'terminal_reader_timeout', 'message' => 'There was a timeout when sending this command to the reader.' ) ) );
+		$reader = $this->ok( array( 'id' => 'tmr_test', 'action' => null ) );
+		$provider = $this->provider( array( $this->ok( $this->intent() ), $timeout, $reader, $timeout, $reader, $this->ok( $this->intent() ), $this->ok( $this->intent( array( 'status' => 'canceled' ) ) ) ) );
+		$error = $provider->create_reader_action( $this->row(), 'tmr_test' );
+		$this->assert_provider_error( $error, 'terminal_reader_timeout' );
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 7, $this->http->requests );
+		$this->assertStringEndsWith( '/payment_intents/pi_test/cancel', $this->http->requests[6]['url'] );
+	}
+
+	public function test_timed_out_dispatch_whose_reader_cancel_is_busy_keeps_502(): void {
+		$this->order();
+		$timeout = array( 'status' => 400, 'body' => array( 'error' => array( 'type' => 'invalid_request_error', 'code' => 'terminal_reader_timeout', 'message' => 'There was a timeout when sending this command to the reader.' ) ) );
+		$reader = $this->ok( array( 'id' => 'tmr_test', 'action' => null ) );
+		$provider = $this->provider( array( $this->ok( $this->intent() ), $timeout, $this->error( 'terminal_reader_busy' ), $reader, $this->ok( $this->intent() ), $this->ok( $this->intent( array( 'status' => 'canceled' ) ) ) ) );
+		$error = $provider->create_reader_action( $this->row(), 'tmr_test' );
+		$this->assert_provider_error( $error, 'stripe_api_error' );
+		$this->assertSame( 'Reader is busy processing a payment and cannot accept a retry.', $error->get_error_message() );
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 6, $this->http->requests );
+		$this->assertStringEndsWith( '/payment_intents/pi_test/cancel', $this->http->requests[5]['url'] );
 	}
 
 	/** A create Stripe did not answer may exist: Pro replays it under the same idempotency key. */

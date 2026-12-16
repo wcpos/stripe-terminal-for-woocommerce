@@ -35,6 +35,7 @@ abstract class ServerTestCase extends \PHPUnit\Framework\TestCase {
 			}
 		};
 		$this->options   = array(
+			'home' => 'https://store.test',
 			'woocommerce_stripe_terminal_for_woocommerce_settings' => array(
 				'test_mode'               => 'yes',
 				'test_pos_webhook_secret' => 'whsec_test',
@@ -169,12 +170,12 @@ abstract class ServerTestCase extends \PHPUnit\Framework\TestCase {
 		);
 	}
 
-	protected function assert_provider_error( $error, string $code ): void {
+	protected function assert_provider_error( $error, string $code, int $status = 502 ): void {
 		$this->assertInstanceOf( \WP_Error::class, $error );
 		$this->assertSame( 'wcpos_provider_error', $error->get_error_code() );
 		$this->assertSame(
 			array(
-				'status' => 502,
+				'status' => $status,
 				'detail' => array(
 					'code'    => $code,
 					'message' => $error->get_error_message(),

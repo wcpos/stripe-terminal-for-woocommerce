@@ -155,6 +155,8 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 	use Brain\Monkey\Functions;
 	use PHPUnit\Framework\TestCase;
 	use WCPOS\WooCommercePOS\StripeTerminal\Gateway;
+	use WCPOS\WooCommercePOS\StripeTerminal\Logger;
+	use WCPOS\WooCommercePOS\StripeTerminal\Settings;
 
 	/** Test double for GatewayValidationTestDouble. */
 	class GatewayValidationTestDouble extends Gateway {
@@ -215,6 +217,7 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 		protected function setUp(): void {
 			parent::setUp();
 			Monkey\setUp();
+			Functions\when( 'get_option' )->alias( fn( $key, $fallback = array() ) => 'home' === $key ? 'https://store.test' : $fallback );
 			$GLOBALS['stwc_payment_id_for_action'] = array();
 			$this->previous_wpdb = $GLOBALS['wpdb'] ?? null;
 		}
@@ -227,6 +230,7 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$_POST = array();
 			$_GET  = array();
 			$this->set_mixed_version_cache( null );
+			Logger::$logger = null;
 			Monkey\tearDown();
 			parent::tearDown();
 		}
@@ -262,6 +266,36 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 		public function test_register_gateway_registers_in_single_version_request(): void {
 			$this->set_mixed_version_cache( false );
 			$this->assertSame( array( 'X', Gateway::class ), Gateway::register_gateway( array( 'X' ) ) );
+		}
+
+		/** Register the gateway when the plugin header matches the loaded version. */
+		public function test_register_gateway_registers_when_disk_version_matches(): void {
+			Functions\expect( 'get_file_data' )->once()
+				->with( STWC_PLUGIN_DIR . 'stripe-terminal-for-woocommerce.php', \Mockery::type( 'array' ) )
+				->andReturn( array( 'Version' => STWC_VERSION ) );
+
+			$this->assertSame( array( 'X', Gateway::class ), Gateway::register_gateway( array( 'X' ) ) );
+		}
+
+		/** Skip registration when the plugin header differs from the loaded version. */
+		public function test_register_gateway_skips_when_disk_version_differs(): void {
+			Logger::$logger = \Mockery::mock()->shouldIgnoreMissing();
+			Functions\expect( 'get_file_data' )->once()
+				->with( STWC_PLUGIN_DIR . 'stripe-terminal-for-woocommerce.php', \Mockery::type( 'array' ) )
+				->andReturn( array( 'Version' => '9.9.9' ) );
+
+			$this->assertSame( array( 'X' ), Gateway::register_gateway( array( 'X' ) ) );
+		}
+
+		/** A second registration attempt reuses the mismatch without reading the header again. */
+		public function test_register_gateway_caches_disk_version_mismatch(): void {
+			Logger::$logger = \Mockery::mock()->shouldIgnoreMissing();
+			Functions\expect( 'get_file_data' )->once()
+				->with( STWC_PLUGIN_DIR . 'stripe-terminal-for-woocommerce.php', \Mockery::type( 'array' ) )
+				->andReturn( array( 'Version' => '9.9.9' ) );
+
+			$this->assertSame( array( 'X' ), Gateway::register_gateway( array( 'X' ) ) );
+			$this->assertSame( array( 'X' ), Gateway::register_gateway( array( 'X' ) ) );
 		}
 
 		/** Saved web-checkout enablement cannot expose the gateway outside POS. */
@@ -558,64 +592,6 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$this->assertStringContainsString( 'sk_test_ or rk_test_', $test );
 		}
 
-		/**
-		 * Claim an empty payment method with the configured title.
-		 *
-		 * @dataProvider gateway_title_provider
-		 * @param array  $settings Gateway settings.
-		 * @param string $title Expected gateway title.
-		 */
-		public function test_claim_order_gateway_sets_empty_method_and_title( array $settings, string $title ): void {
-			Functions\when( 'get_option' )->justReturn( $settings );
-			Functions\when( '__' )->returnArg();
-			$order = \Mockery::mock( \WC_Order::class );
-			$order->shouldReceive( 'get_payment_method' )->once()->andReturn( '' );
-			$order->shouldReceive( 'set_payment_method' )->once()->with( 'stripe_terminal_for_woocommerce' );
-			$order->shouldReceive( 'set_payment_method_title' )->once()->with( $title );
-			$order->shouldNotReceive( 'save' );
-
-			Gateway::claim_order_gateway( $order );
-			$this->addToAssertionCount( \Mockery::getContainer()->mockery_getExpectationCount() );
-		}
-
-		/** Gateway title provider. */
-		public function gateway_title_provider(): array {
-			return array(
-				'configured' => array( array( 'title' => 'Card reader' ), 'Card reader' ),
-				'empty'      => array( array( 'title' => '' ), 'Stripe Terminal' ),
-				'missing'    => array( array(), 'Stripe Terminal' ),
-			);
-		}
-
-		/** Claim order gateway sets empty title for existing gateway. */
-		public function test_claim_order_gateway_sets_empty_title_for_existing_gateway(): void {
-			Functions\when( 'get_option' )->justReturn( array( 'title' => 'Card reader' ) );
-			Functions\when( '__' )->returnArg();
-			$order = \Mockery::mock( \WC_Order::class );
-			$order->shouldReceive( 'get_payment_method' )->once()->andReturn( 'stripe_terminal_for_woocommerce' );
-			$order->shouldReceive( 'get_payment_method_title' )->andReturn( '' );
-			$order->shouldReceive( 'set_payment_method' )->once()->with( 'stripe_terminal_for_woocommerce' );
-			$order->shouldReceive( 'set_payment_method_title' )->once()->with( 'Card reader' );
-			$order->shouldNotReceive( 'save' );
-
-			Gateway::claim_order_gateway( $order );
-			$this->addToAssertionCount( \Mockery::getContainer()->mockery_getExpectationCount() );
-		}
-
-		/** Claim order gateway preserves existing gateway and custom title. */
-		public function test_claim_order_gateway_preserves_existing_gateway_and_custom_title(): void {
-			$order = \Mockery::mock( \WC_Order::class );
-			$order->shouldReceive( 'get_payment_method' )->once()->andReturn( 'stripe_terminal_for_woocommerce' );
-			$order->shouldReceive( 'get_payment_method_title' )->andReturn( 'Custom terminal title' );
-			$order->shouldNotReceive( 'set_payment_method' );
-			$order->shouldNotReceive( 'set_payment_method_title' );
-			$order->shouldNotReceive( 'save' );
-			Functions\expect( 'get_option' )->never();
-
-			Gateway::claim_order_gateway( $order );
-			$this->assertSame( 'Custom terminal title', $order->get_payment_method_title() );
-		}
-
 		/** Enqueue payment scripts uses pos cashier nonce for pos orders. */
 		public function test_enqueue_payment_scripts_uses_pos_cashier_nonce_for_pos_orders(): void {
 			$gateway = ( new \ReflectionClass( Gateway::class ) )->newInstanceWithoutConstructor();
@@ -871,12 +847,118 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			Gateway::maybe_redirect_paid_order_submission();
 		}
 
+		/**
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
+		 */
+		public function test_is_available_keeps_a_refused_live_gateway_on_the_till(): void {
+			$logger = \Mockery::mock( 'alias:WC_Logger' );
+			$logger->shouldNotReceive( 'log' );
+			Functions\when( 'wc_get_logger' )->justReturn( $logger );
+			Functions\when( 'wcpos_request' )->justReturn( true );
+			$gateway = ( new \ReflectionClass( Gateway::class ) )->newInstanceWithoutConstructor();
+			foreach ( array( 'sk_live_xyz789', '' ) as $secret_key ) {
+				$settings = array( 'test_mode' => 'no', 'secret_key' => $secret_key );
+				Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://store.test' : $settings );
+				$this->assertSame( '' !== $secret_key, $gateway->is_available() );
+			}
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
+		 */
+		public function test_process_payment_refuses_an_http_live_store_with_the_refusal_notice(): void {
+			Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://store.test' : array( 'test_mode' => 'no', 'secret_key' => 'sk_live_xyz789' ) );
+			Functions\when( '__' )->returnArg();
+			$message = 'Stripe Terminal live mode needs an HTTPS site address';
+			$logger = \Mockery::mock( 'alias:WC_Logger' );
+			$logger->shouldReceive( 'log' )->once()->with( 'warning', 'Stripe Terminal payment refused: ' . $message, array( 'source' => Logger::WC_LOG_FILENAME ) );
+			Functions\when( 'wc_get_logger' )->justReturn( $logger );
+			$order = \Mockery::mock( \WC_Order::class );
+			$order->shouldReceive( 'is_paid' )->andReturn( false );
+			$order->shouldReceive( 'get_meta' )->with( '_stripe_terminal_payment_intent_id' )->andReturn( '' );
+			Functions\when( 'wc_get_order' )->justReturn( $order );
+			Functions\expect( 'wc_add_notice' )->once()->with( 'Payment error: ' . $message, 'error' );
+			$this->assertSame( array( 'result' => 'failure' ), $this->make_refund_gateway( null )->process_payment( 42 ) );
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
+		 */
+		public function test_process_refund_refuses_an_http_live_store(): void {
+			Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://store.test' : array( 'test_mode' => 'no', 'secret_key' => 'sk_live_xyz789' ) );
+			Functions\when( '__' )->returnArg();
+			Functions\when( 'wc_get_order' )->justReturn( $this->mock_refund_order( array( '_stripe_terminal_charge_id' => 'ch_test' ) ) );
+			$service = \Mockery::mock( 'overload:' . \WCPOS\WooCommercePOS\StripeTerminal\StripeTerminalService::class );
+			$service->shouldNotReceive( '__construct', 'refund_payment' );
+			$result = $this->make_refund_gateway( $service )->process_refund( 42, 5.0 );
+			$this->assertInstanceOf( \WP_Error::class, $result );
+			$this->assertSame( 'Stripe Terminal live mode needs an HTTPS site address', $result->get_error_message() );
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
+		 */
+		public function test_process_refund_of_a_test_mode_order_is_not_refused_on_an_http_live_site(): void {
+			Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://store.test' : array( 'test_mode' => 'no', 'secret_key' => 'sk_live_xyz789' ) );
+			Functions\when( '__' )->returnArg();
+			Functions\when( 'wc_get_order' )->justReturn( $this->mock_refund_order( array( '_stripe_terminal_livemode' => 'no' ) ) );
+			$logger = \Mockery::mock( 'alias:WC_Logger' );
+			$logger->shouldNotReceive( 'log' )->with( 'warning', \Mockery::any(), \Mockery::any() );
+			Functions\when( 'wc_get_logger' )->justReturn( $logger );
+			$result = $this->make_refund_gateway( null )->process_refund( 42, 5.0 );
+			$this->assertNotSame( 'Stripe Terminal live mode needs an HTTPS site address', is_wp_error( $result ) ? $result->get_error_message() : $result );
+		}
+
+		public function test_enforce_https_keeps_an_https_site_live_on_a_non_ssl_request(): void {
+			$settings = array( 'test_mode' => 'no', 'secret_key' => 'sk_live_xyz789' );
+			Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'https://shop.example' : $settings );
+			Functions\when( 'is_ssl' )->justReturn( false );
+			Functions\expect( 'update_option' )->never();
+			Functions\expect( 'add_action' )->never();
+			$gateway = ( new \ReflectionClass( Gateway::class ) )->newInstanceWithoutConstructor();
+			$gateway->enforce_https_for_live_mode();
+			$this->assertSame( 'sk_live_xyz789', Settings::get_api_key() );
+		}
+
+		public function test_enforce_https_refuses_an_http_live_site_without_writing_settings(): void {
+			Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://shop.example' : array( 'test_mode' => 'no' ) );
+			Functions\when( 'is_ssl' )->justReturn( true );
+			Functions\when( 'esc_html__' )->returnArg();
+			Functions\expect( 'update_option' )->never();
+			Functions\expect( 'add_action' )->once()->with( 'admin_notices', \Mockery::capture( $notice ) );
+			$gateway = ( new \ReflectionClass( Gateway::class ) )->newInstanceWithoutConstructor();
+			$gateway->enforce_https_for_live_mode();
+			ob_start();
+			$notice();
+			$html = ob_get_clean();
+			$this->assertStringContainsString( 'Stripe Terminal live mode needs an HTTPS site address', $html );
+			$this->assertStringContainsString( 'Test Mode has not been turned on.', $html );
+			$this->assertFalse( Settings::is_test_mode() );
+		}
+
+		public function test_enforce_https_leaves_test_mode_over_http_alone(): void {
+			Functions\when( 'get_option' )->alias( fn( $key ) => 'home' === $key ? 'http://shop.example' : array( 'test_mode' => 'yes' ) );
+			Functions\when( 'is_ssl' )->justReturn( true );
+			Functions\expect( 'update_option' )->never();
+			Functions\expect( 'add_action' )->never();
+			$gateway = ( new \ReflectionClass( Gateway::class ) )->newInstanceWithoutConstructor();
+			$gateway->enforce_https_for_live_mode();
+			$this->assertTrue( Settings::is_test_mode() );
+		}
+
 		/** Check key status does not set webhook for invalid key. */
 		public function test_check_key_status_does_not_set_webhook_for_invalid_key(): void {
 			$gateway = ( new \ReflectionClass( GatewayValidationTestDouble::class ) )->newInstanceWithoutConstructor();
 			$gateway->options = array(
 				'secret_key' => 'sk_test_wrong_mode',
 			);
+			Functions\when( 'get_option' )->alias( fn( $key, $fallback = array() ) => array(
+				'home' => 'https://store.test', 'woocommerce_stripe_terminal_for_woocommerce_settings' => $gateway->options,
+			)[ $key ] ?? $fallback );
 
 			Functions\stubs(
 				array(
@@ -902,6 +984,9 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$gateway->options = array(
 				'secret_key' => 'rk_live_restricted',
 			);
+			Functions\when( 'get_option' )->alias( fn( $key, $fallback = array() ) => array(
+				'home' => 'https://store.test', 'woocommerce_stripe_terminal_for_woocommerce_settings' => $gateway->options,
+			)[ $key ] ?? $fallback );
 
 			Functions\stubs(
 				array(
@@ -927,6 +1012,9 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$gateway->options         = array(
 				'secret_key' => 'rk_live_revoked',
 			);
+			Functions\when( 'get_option' )->alias( fn( $key, $fallback = array() ) => array(
+				'home' => 'https://store.test', 'woocommerce_stripe_terminal_for_woocommerce_settings' => $gateway->options,
+			)[ $key ] ?? $fallback );
 			$gateway->probe_exception = \Stripe\Exception\AuthenticationException::factory( 'Invalid API Key provided: rk_live_****UtL3' );
 
 			Functions\stubs(
@@ -957,6 +1045,9 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$gateway->options         = array(
 				'secret_key' => 'rk_live_no_terminal',
 			);
+			Functions\when( 'get_option' )->alias( fn( $key, $fallback = array() ) => array(
+				'home' => 'https://store.test', 'woocommerce_stripe_terminal_for_woocommerce_settings' => $gateway->options,
+			)[ $key ] ?? $fallback );
 			$gateway->probe_exception = \Stripe\Exception\PermissionException::factory( 'This API key does not have access to the terminal resource.' );
 
 			Functions\stubs(
@@ -1250,6 +1341,9 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$current_service->shouldNotReceive( 'refund_payment' );
 			$gateway = $this->make_refund_gateway( $current_service );
 			$gateway->options['secret_key'] = 'sk_live_original';
+			Functions\when( 'get_option' )->alias( fn( $key, $fallback = array() ) => array(
+				'home' => 'https://store.test', 'woocommerce_stripe_terminal_for_woocommerce_settings' => $gateway->options + array( 'test_mode' => 'yes' ),
+			)[ $key ] ?? $fallback );
 			$property = new \ReflectionProperty( Gateway::class, 'test_mode' );
 			if ( PHP_VERSION_ID < 80100 ) {
 				$property->setAccessible( true );
@@ -1386,8 +1480,6 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 
 		/** Process payment completes order when terminal meta succeeded. */
 		public function test_process_payment_completes_order_when_terminal_meta_succeeded(): void {
-			$GLOBALS['wpdb'] = new \WCPOS\WooCommercePOS\StripeTerminal\Tests\Support\FakeWpdb();
-			Functions\when( 'clean_post_cache' )->justReturn( null );
 			Functions\when( 'wp_generate_uuid4' )->justReturn( 'uuid-test' );
 			Functions\when( 'wp_json_encode' )->alias( 'json_encode' );
 			$gateway = new class() extends Gateway {
@@ -1415,7 +1507,6 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Tests {
 			$order->shouldReceive( 'get_id' )->andReturn( 42 );
 			$order->shouldReceive( 'get_payment_method' )->andReturn( 'stripe_terminal_for_woocommerce' );
 			$order->shouldReceive( 'get_payment_method_title' )->andReturn( 'Stripe Terminal' );
-			$order->shouldReceive( 'set_transaction_id' )->with( 'ch_123' )->once();
 			$order->shouldReceive( 'payment_complete' )->with( 'ch_123' )->once();
 			$order->shouldReceive( 'add_order_note' )->once();
 

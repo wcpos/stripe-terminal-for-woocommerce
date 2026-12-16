@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v3 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Stripe Terminal for WooCommerce 2.0.1\n"
+"Project-Id-Version: Stripe Terminal for WooCommerce 2.0.4\n"
 "Report-Msgid-Bugs-To: https://github.com/wcpos/stripe-terminal-for-woocommerce/issues\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-11-13T09:17:36+00:00\n"
+"POT-Creation-Date: 2026-12-08T06:01:27+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: stripe-terminal-for-woocommerce\n"
@@ -50,35 +50,35 @@ msgstr ""
 msgid "Sorry, you are not allowed to do that."
 msgstr ""
 
-#: includes/API.php:587
+#: includes/API.php:590
 msgid "Stripe Terminal: Order completed from the payment_intent.succeeded webhook."
 msgstr ""
 
-#: includes/API.php:598
+#: includes/API.php:601
 msgid "Stripe Terminal: Payment Intent succeeded but its amount does not match the order total; the order was not completed. Check the payment in Stripe."
 msgstr ""
 
 #. translators: 1: Payment intent ID, 2: payment amount, 3: payment currency, 4: payment status.
-#: includes/API.php:604
+#: includes/API.php:607
 #, php-format
 msgid "Stripe Terminal: Payment Intent succeeded - ID: %1$s, Amount: %2$s %3$s, Status: %4$s. Order ready for processing."
 msgstr ""
 
 #. translators: 1: Payment intent ID, 2: charge ID, 3: payment amount, 4: payment currency, 5: payment status.
-#: includes/API.php:695
+#: includes/API.php:698
 #, php-format
 msgid "Stripe Terminal: Charge succeeded - Payment Intent: %1$s, Charge: %2$s, Amount: %3$s %4$s, Status: %5$s. Order ready for processing."
 msgstr ""
 
 #. translators: 1: error message, 2: error code, 3: decline code, 4: payment intent ID
-#: includes/API.php:752
+#: includes/API.php:755
 #, php-format
 msgid "Stripe Terminal: Payment declined - %1$s (code: %2$s, decline_code: %3$s). Payment Intent: %4$s"
 msgstr ""
 
 #: includes/Gateway.php:55
-#: includes/Gateway.php:93
-#: includes/Gateway.php:109
+#: includes/Gateway.php:98
+#: includes/Settings.php:111
 msgid "Stripe Terminal"
 msgstr ""
 
@@ -86,610 +86,628 @@ msgstr ""
 msgid "Accept in-person payments using Stripe Terminal."
 msgstr ""
 
-#: includes/Gateway.php:106
+#: includes/Gateway.php:88
+msgid "Live mode needs an HTTPS site address."
+msgstr ""
+
+#: includes/Gateway.php:91
+msgid "If you did not turn Test Mode on, an earlier version may have done it when a page loaded without HTTPS. Untick it and save to take live payments."
+msgstr ""
+
+#: includes/Gateway.php:95
 msgid "Title"
 msgstr ""
 
-#: includes/Gateway.php:108
+#: includes/Gateway.php:97
 msgid "The title displayed to customers during checkout."
 msgstr ""
 
-#: includes/Gateway.php:112
+#: includes/Gateway.php:101
 msgid "Description"
 msgstr ""
 
-#: includes/Gateway.php:114
+#: includes/Gateway.php:103
 msgid "The description displayed to customers during checkout."
 msgstr ""
 
-#: includes/Gateway.php:115
+#: includes/Gateway.php:104
 msgid "Pay in person using Stripe Terminal."
 msgstr ""
 
-#: includes/Gateway.php:118
+#: includes/Gateway.php:107
 msgid "Live Secret Key"
 msgstr ""
 
-#: includes/Gateway.php:128
+#: includes/Gateway.php:117
 msgid "Test Secret Key"
 msgstr ""
 
-#: includes/Gateway.php:138
+#: includes/Gateway.php:127
 msgid "Default terminal"
 msgstr ""
 
-#: includes/Gateway.php:140
+#: includes/Gateway.php:129
 msgid "— Select a terminal —"
 msgstr ""
 
-#: includes/Gateway.php:142
+#: includes/Gateway.php:131
 msgid "Terminal used by default at POS checkout."
 msgstr ""
 
-#: includes/Gateway.php:146
+#: includes/Gateway.php:135
 msgid "Enabled terminals"
 msgstr ""
 
-#: includes/Gateway.php:151
+#: includes/Gateway.php:140
 msgid "Limit POS checkout to selected terminals, or leave empty to allow all terminals."
 msgstr ""
 
-#: includes/Gateway.php:155
+#: includes/Gateway.php:144
 msgid "Lock terminal selection"
 msgstr ""
 
-#: includes/Gateway.php:157
+#: includes/Gateway.php:146
 msgid "Cashiers cannot change the terminal at POS checkout."
 msgstr ""
 
-#: includes/Gateway.php:158
+#: includes/Gateway.php:147
 msgid "Requires a default terminal."
 msgstr ""
 
-#: includes/Gateway.php:163
+#: includes/Gateway.php:152
 msgid "POS connections"
 msgstr ""
 
-#: includes/Gateway.php:165
+#: includes/Gateway.php:154
 msgid "Smart readers (the store drives the reader over the network)"
 msgstr ""
 
-#: includes/Gateway.php:171
+#: includes/Gateway.php:160
 msgid "Bluetooth readers and Tap to Pay (the POS app drives the reader)"
 msgstr ""
 
-#: includes/Gateway.php:173
+#: includes/Gateway.php:162
 msgid "Tick every kind of reader this store allows. Each till pays with the reader it picks in the app."
 msgstr ""
 
-#: includes/Gateway.php:176
+#: includes/Gateway.php:165
 msgid "Terminal location (testing)"
 msgstr ""
 
-#: includes/Gateway.php:180
-#: includes/Gateway.php:187
+#: includes/Gateway.php:169
+#: includes/Gateway.php:176
 msgid "Bluetooth readers and Tap to Pay register to this location when the app connects."
 msgstr ""
 
-#: includes/Gateway.php:183
+#: includes/Gateway.php:172
 msgid "Terminal location (live)"
 msgstr ""
 
-#: includes/Gateway.php:190
+#: includes/Gateway.php:179
 msgid "Test Mode"
 msgstr ""
 
-#: includes/Gateway.php:192
+#: includes/Gateway.php:181
 msgid "Enable Test Mode"
 msgstr ""
 
-#: includes/Gateway.php:194
-msgid "Test Mode is enforced when not using SSL."
-msgstr ""
-
-#: includes/Gateway.php:197
+#: includes/Gateway.php:186
 msgid "Phone Orders (MOTO)"
 msgstr ""
 
-#: includes/Gateway.php:199
+#: includes/Gateway.php:188
 msgid "Enable phone order payments via Stripe Terminal"
 msgstr ""
 
-#: includes/Gateway.php:201
+#: includes/Gateway.php:190
 msgid "Lets you key in card details on the reader for phone and mail orders. In WooCommerce POS 2.0 the Phone Order checkbox is on the checkout's Legacy tab: choose Stripe Terminal there and connect an S700, S710 or WisePOS E reader. Requires MOTO to be enabled on your Stripe account; contact Stripe support to request access."
 msgstr ""
 
-#: includes/Gateway.php:204
+#: includes/Gateway.php:193
 msgid "Reader Keep-Warm (Experimental)"
 msgstr ""
 
-#: includes/Gateway.php:206
+#: includes/Gateway.php:195
 msgid "Keep the reader connection warm while the POS is in use"
 msgstr ""
 
-#: includes/Gateway.php:208
+#: includes/Gateway.php:197
 msgid "Sends a periodic ping to the reader so the first payment after the reader has been idle is not slow. Try this if payments regularly take a long time to appear on the reader. Not recommended when multiple registers share one reader."
 msgstr ""
 
-#: includes/Gateway.php:224
+#: includes/Gateway.php:213
 msgid "Select a location"
 msgstr ""
 
-#: includes/Gateway.php:419
+#: includes/Gateway.php:410
 msgid "Stripe Terminal Locations"
 msgstr ""
 
-#: includes/Gateway.php:429
+#: includes/Gateway.php:420
 msgid "No locations found. Please connect your Stripe account first."
 msgstr ""
 
-#: includes/Gateway.php:434
+#: includes/Gateway.php:425
 msgid "WooCommerce POS checkout"
 msgstr ""
 
-#: includes/Gateway.php:438
+#: includes/Gateway.php:429
 msgid "Signing secret stored."
 msgstr ""
 
-#: includes/Gateway.php:438
+#: includes/Gateway.php:429
 msgid "Signing secret missing; enter a Stripe secret key for the selected mode and save settings to register."
 msgstr ""
 
-#: includes/Gateway.php:440
+#: includes/Gateway.php:431
 msgid "Requires WooCommerce POS Pro 2.0.0 or newer."
 msgstr ""
 
-#: includes/Gateway.php:481
+#: includes/Gateway.php:472
 msgid "•••••••••••••••• (saved; leave blank to keep)"
 msgstr ""
 
-#: includes/Gateway.php:573
-#: includes/Gateway.php:603
-#: includes/Gateway.php:622
+#: includes/Gateway.php:557
+msgid "Payment error:"
+msgstr ""
+
+#: includes/Gateway.php:572
+#: includes/Gateway.php:602
+#: includes/Gateway.php:621
 #: includes/Utils/TipReconciler.php:36
 msgid "Payment is processing, please try again."
 msgstr ""
 
 #. translators: 1: Payment intent ID, 2: charge ID.
-#: includes/Gateway.php:580
+#: includes/Gateway.php:579
 #, php-format
 msgid "Order processed via Stripe Terminal. Payment Intent: %1$s, Charge: %2$s"
 msgstr ""
 
 #. translators: 1: Payment intent ID, 2: charge ID.
-#: includes/Gateway.php:629
+#: includes/Gateway.php:628
 #, php-format
 msgid "Order processed via Stripe Terminal (API check). Payment Intent: %1$s, Charge: %2$s"
 msgstr ""
 
-#: includes/Gateway.php:650
+#: includes/Gateway.php:649
 msgid "Payment error: No successful payment found for this order."
 msgstr ""
 
-#: includes/Gateway.php:671
+#: includes/Gateway.php:670
 msgid "The order could not be found."
 msgstr ""
 
-#: includes/Gateway.php:699
+#: includes/Gateway.php:702
 msgid "Stripe Terminal is not configured. Please add your Stripe secret key before refunding."
 msgstr ""
 
-#: includes/Gateway.php:722
+#: includes/Gateway.php:725
 msgid "This order has no Stripe charge on record."
 msgstr ""
 
-#: includes/Gateway.php:753
+#: includes/Gateway.php:756
 msgid "Refunds for Interac payments must be performed at the reader and are not yet supported by this plugin."
 msgstr ""
 
 #. translators: 1: Refund ID, 2: amount, 3: currency code, 4: refund status.
-#: includes/Gateway.php:763
+#: includes/Gateway.php:766
 #, php-format
 msgid "Stripe refund %1$s: %2$s %3$s (%4$s)."
 msgstr ""
 
 #. translators: %s: Merchant-provided refund reason.
-#: includes/Gateway.php:772
+#: includes/Gateway.php:775
 #, php-format
 msgid "Reason: %s"
 msgstr ""
 
 #. translators: 1: Refund ID, 2: refund status.
-#: includes/Gateway.php:787
+#: includes/Gateway.php:790
 #, php-format
 msgid "Stripe refund %1$s has status \"%2$s\" and did not complete."
 msgstr ""
 
-#: includes/Gateway.php:890
-#: includes/Gateway.php:1049
+#: includes/Gateway.php:893
+#: includes/Gateway.php:1052
 msgid "Loading Stripe Terminal..."
 msgstr ""
 
-#: includes/Gateway.php:908
+#: includes/Gateway.php:911
 msgid "Available Readers"
 msgstr ""
 
-#: includes/Gateway.php:917
+#: includes/Gateway.php:920
 msgid "Connected Reader"
 msgstr ""
 
-#: includes/Gateway.php:918
+#: includes/Gateway.php:921
 msgid "Disconnect"
 msgstr ""
 
-#: includes/Gateway.php:928
-#: includes/Gateway.php:1054
+#: includes/Gateway.php:931
+#: includes/Gateway.php:1057
 msgid "Phone Order"
 msgstr ""
 
-#: includes/Gateway.php:931
+#: includes/Gateway.php:934
 msgid "Enable to key in card details for phone/mail orders"
 msgstr ""
 
-#: includes/Gateway.php:939
-#: includes/Gateway.php:1041
+#: includes/Gateway.php:942
+#: includes/Gateway.php:1044
 msgid "Pay with Terminal"
 msgstr ""
 
-#: includes/Gateway.php:943
+#: includes/Gateway.php:946
 msgid "Cancel Payment"
 msgstr ""
 
-#: includes/Gateway.php:947
-#: includes/Gateway.php:1037
+#: includes/Gateway.php:950
+#: includes/Gateway.php:1040
 msgid "Try Another Card"
 msgstr ""
 
-#: includes/Gateway.php:951
+#: includes/Gateway.php:954
 msgid "Simulate Payment"
 msgstr ""
 
-#: includes/Gateway.php:955
+#: includes/Gateway.php:958
 msgid "Check Payment Status"
 msgstr ""
 
-#: includes/Gateway.php:966
+#: includes/Gateway.php:969
 msgid "Logs"
 msgstr ""
 
-#: includes/Gateway.php:968
+#: includes/Gateway.php:971
 msgid "Show logs"
 msgstr ""
 
-#: includes/Gateway.php:969
+#: includes/Gateway.php:972
 msgid "CLEAR"
 msgstr ""
 
-#: includes/Gateway.php:973
+#: includes/Gateway.php:976
 msgid "Payment activity will appear here..."
 msgstr ""
 
-#: includes/Gateway.php:978
+#: includes/Gateway.php:981
 msgid "Please enable JavaScript to use the Stripe Terminal integration."
 msgstr ""
 
-#: includes/Gateway.php:1031
+#: includes/Gateway.php:1034
 msgid "Starting payment..."
 msgstr ""
 
-#: includes/Gateway.php:1032
+#: includes/Gateway.php:1035
 msgid "Payment in progress..."
 msgstr ""
 
-#: includes/Gateway.php:1033
+#: includes/Gateway.php:1036
 msgid "Cancellation request sent. Please check the reader."
 msgstr ""
 
-#: includes/Gateway.php:1034
+#: includes/Gateway.php:1037
 msgid "Payment successful!"
 msgstr ""
 
-#: includes/Gateway.php:1035
+#: includes/Gateway.php:1038
 msgid "Payment failed:"
 msgstr ""
 
-#: includes/Gateway.php:1036
+#: includes/Gateway.php:1039
 msgid "Card declined"
 msgstr ""
 
-#: includes/Gateway.php:1038
+#: includes/Gateway.php:1041
 msgid "Network error occurred"
 msgstr ""
 
-#: includes/Gateway.php:1039
+#: includes/Gateway.php:1042
 msgid "Payment system not initialized"
 msgstr ""
 
-#: includes/Gateway.php:1040
+#: includes/Gateway.php:1043
 msgid "Missing order ID or amount"
 msgstr ""
 
-#: includes/Gateway.php:1042
+#: includes/Gateway.php:1045
 msgid "Please use the terminal to complete the payment"
 msgstr ""
 
-#: includes/Gateway.php:1043
+#: includes/Gateway.php:1046
 msgid "Payment timed out"
 msgstr ""
 
-#: includes/Gateway.php:1044
+#: includes/Gateway.php:1047
 msgid "No active payment to cancel"
 msgstr ""
 
-#: includes/Gateway.php:1045
+#: includes/Gateway.php:1048
 msgid "Connecting..."
 msgstr ""
 
-#: includes/Gateway.php:1046
+#: includes/Gateway.php:1049
 msgid "Connected"
 msgstr ""
 
-#: includes/Gateway.php:1047
+#: includes/Gateway.php:1050
 msgid "Disconnected"
 msgstr ""
 
-#: includes/Gateway.php:1048
+#: includes/Gateway.php:1051
 msgid "Please select a reader to continue"
 msgstr ""
 
-#: includes/Gateway.php:1050
+#: includes/Gateway.php:1053
 msgid "Loading readers..."
 msgstr ""
 
-#: includes/Gateway.php:1051
+#: includes/Gateway.php:1054
 msgid "No readers available. Please register a reader in your Stripe Dashboard."
 msgstr ""
 
-#: includes/Gateway.php:1052
+#: includes/Gateway.php:1055
 msgid "Stripe Terminal service is not properly configured. Please check your API key settings."
 msgstr ""
 
-#: includes/Gateway.php:1053
+#: includes/Gateway.php:1056
 msgid "Unable to retrieve available readers. Please try again later."
 msgstr ""
 
-#: includes/Gateway.php:1055
+#: includes/Gateway.php:1058
 msgid "Enable to key in card details for phone orders"
 msgstr ""
 
-#: includes/Gateway.php:1181
+#: includes/Gateway.php:1124
+msgid "Stripe Terminal live mode needs an HTTPS site address, so live payments are refused. Change the WordPress Address and Site Address to https:// under Settings > General, then save the Stripe Terminal settings again. Test Mode has not been turned on."
+msgstr ""
+
+#: includes/Gateway.php:1182
 msgid "Stripe webhook active."
 msgstr ""
 
 #. translators: %s: Stripe webhook URL.
-#: includes/Gateway.php:1184
+#: includes/Gateway.php:1185
 #, php-format
 msgid "Stripe webhook successfully created: %s"
 msgstr ""
 
-#: includes/Gateway.php:1191
+#: includes/Gateway.php:1192
 msgid "Error setting Stripe webhook: "
 msgstr ""
 
 #. translators: %s: Human readable time.
-#: includes/Gateway.php:1299
+#: includes/Gateway.php:1300
 #, php-format
 msgid "Last seen: %s"
 msgstr ""
 
-#: includes/Gateway.php:1306
-#: includes/Gateway.php:1335
+#: includes/Gateway.php:1307
+#: includes/Gateway.php:1336
 msgid "Offline"
 msgstr ""
 
-#: includes/Gateway.php:1309
+#: includes/Gateway.php:1310
 msgid "Online"
 msgstr ""
 
-#: includes/Gateway.php:1319
+#: includes/Gateway.php:1320
 msgid "Device:"
 msgstr ""
 
-#: includes/Gateway.php:1321
+#: includes/Gateway.php:1322
 msgid "Serial:"
 msgstr ""
 
-#: includes/Gateway.php:1331
+#: includes/Gateway.php:1332
 msgid "Connect"
 msgstr ""
 
-#: includes/Gateway.php:1353
+#: includes/Gateway.php:1357
 msgid "Your Stripe test secret API key."
 msgstr ""
 
-#: includes/Gateway.php:1356
+#: includes/Gateway.php:1360
 msgid "Your Stripe live secret API key."
 msgstr ""
 
 #. translators: 1: Stripe dashboard API keys URL, 2: "test" or "live".
-#: includes/Gateway.php:1404
+#: includes/Gateway.php:1408
 #, php-format
 msgid "Open the <a href=\"%1$s\" target=\"_blank\" rel=\"noopener noreferrer\">Stripe Dashboard API keys page</a> (%2$s mode) and sign in if asked."
 msgstr ""
 
-#: includes/Gateway.php:1406
+#: includes/Gateway.php:1410
 msgid "test"
 msgstr ""
 
-#: includes/Gateway.php:1406
+#: includes/Gateway.php:1410
 msgid "live"
 msgstr ""
 
-#: includes/Gateway.php:1408
+#: includes/Gateway.php:1412
 msgid "Easiest option: under <strong>Standard keys</strong>, click <strong>Reveal</strong> next to <strong>Secret key</strong> and copy it. This key also lets the plugin set up its Stripe webhook for you."
 msgstr ""
 
-#: includes/Gateway.php:1409
+#: includes/Gateway.php:1413
 msgid "Prefer a restricted key? Click <strong>Create restricted key</strong>, give it a name such as \"WooCommerce POS\", then set every <strong>Terminal</strong> permission to Write, <strong>PaymentIntents</strong> to Write, <strong>Refunds</strong> to Write, and <strong>Account</strong>, <strong>Charges</strong> and <strong>PaymentMethods</strong> to Read. Click <strong>Create key</strong>. Restricted keys cannot set up the webhook automatically."
 msgstr ""
 
 #. translators: %s: the key prefixes expected for this mode.
-#: includes/Gateway.php:1412
+#: includes/Gateway.php:1416
 #, php-format
 msgid "Paste the key (it starts with %s) into the field above and click <strong>Save changes</strong>. Stripe shows a new key only once, so copy it straight away."
 msgstr ""
 
-#: includes/Gateway.php:1417
+#: includes/Gateway.php:1421
 msgid "How to get this key"
 msgstr ""
 
-#: includes/Gateway.php:1457
+#: includes/Gateway.php:1461
 msgid "Invalid test API key. Test keys must start with sk_test_ or rk_test_."
 msgstr ""
 
-#: includes/Gateway.php:1467
+#: includes/Gateway.php:1471
 msgid "Invalid live API key. Live keys must start with sk_live_ or rk_live_."
 msgstr ""
 
 #. translators: %s: error message returned by Stripe.
-#: includes/Gateway.php:1485
+#: includes/Gateway.php:1489
 #, php-format
 msgid "Stripe rejected this restricted key (%s). It may have been rolled or deleted. Create a new restricted key in the Stripe Dashboard and paste it here."
 msgstr ""
 
 #. translators: %s: error message returned by Stripe.
-#: includes/Gateway.php:1497
+#: includes/Gateway.php:1501
 #, php-format
 msgid "This restricted key cannot list Stripe Terminal readers (%s). Edit the key in the Stripe Dashboard and set every Terminal permission and PaymentIntents to Write."
 msgstr ""
 
-#: includes/Gateway.php:1516
+#: includes/Gateway.php:1520
 msgid "Restricted Stripe API key verified: it can list Terminal readers. Ensure it also has PaymentIntents and Refunds set to Write."
 msgstr ""
 
-#: includes/Gateway.php:1532
+#: includes/Gateway.php:1536
 msgid "Test key provided, but charges are not enabled for the account."
 msgstr ""
 
-#: includes/Gateway.php:1542
+#: includes/Gateway.php:1546
 msgid "Live key provided, but charges are not enabled for the account."
 msgstr ""
 
-#: includes/Gateway.php:1551
+#: includes/Gateway.php:1555
 msgid "Stripe API key is valid."
 msgstr ""
 
-#: includes/Gateway.php:1575
+#: includes/Gateway.php:1579
 msgid "No API key provided. Please enter your Stripe API key and save the settings."
 msgstr ""
 
 #. translators: %s: Stripe documentation URL for setting up locations.
-#: includes/Gateway.php:1588
+#: includes/Gateway.php:1592
 #, php-format
 msgid "No Stripe Terminal locations found. Please <a href=\"%s\" target=\"_blank\">set up locations</a> in your Stripe Dashboard."
 msgstr ""
 
-#: includes/Gateway.php:1610
+#: includes/Gateway.php:1614
 msgid "No readers associated with this location."
 msgstr ""
 
 #. translators: %d: Number of readers available for the location.
-#: includes/Gateway.php:1613
+#: includes/Gateway.php:1617
 #, php-format
 msgid "%d reader(s) available."
 msgstr ""
 
 #. translators: 1: Location display name, 2: location ID, 3: formatted address, 4: readers summary.
-#: includes/Gateway.php:1619
+#: includes/Gateway.php:1623
 #, php-format
 msgid "<strong>%1$s</strong> (ID: %2$s)<br>Address: %3$s<br>%4$s"
 msgstr ""
 
 #. translators: 1: refund amount, 2: Stripe's message.
-#: includes/Server/Refund_Reask.php:128
+#: includes/Server/Refund_Reask.php:131
 #, php-format
 msgid "Stripe refused the POS refund of %1$s when it was sent again: %2$s. The refund sweep will confirm whether it was made."
 msgstr ""
 
-#: includes/Server/Stripe_Device_Provider.php:85
+#: includes/Server/Stripe_Device_Provider.php:89
 msgid "Select a Terminal location in the Stripe Terminal settings before connecting a mobile reader."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:100
+#: includes/Server/Stripe_Server_Provider.php:115
 msgid "Order not found."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:356
+#: includes/Server/Stripe_Server_Provider.php:394
 msgid "No Stripe payment found for refund."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:381
+#: includes/Server/Stripe_Server_Provider.php:419
 msgid "Interac refunds must be run on the reader"
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:468
+#: includes/Server/Stripe_Server_Provider.php:510
 msgid "The Stripe refund carrying this allocation's reference is for another amount."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:487
+#: includes/Server/Stripe_Server_Provider.php:529
 msgid "No Stripe refund reference to read."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:496
+#: includes/Server/Stripe_Server_Provider.php:538
 msgid "Stripe answered without the refund."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:503
+#: includes/Server/Stripe_Server_Provider.php:545
 msgid "The Stripe refund belongs to another payment."
 msgstr ""
 
 #. translators: %s: test or live.
-#: includes/Server/Stripe_Server_Provider.php:610
+#: includes/Server/Stripe_Server_Provider.php:652
 #, php-format
 msgid "The refund was made in Stripe %s mode, which has no API key configured."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:642
+#: includes/Server/Stripe_Server_Provider.php:684
 msgid "POS webhook secret not configured."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:655
+#: includes/Server/Stripe_Server_Provider.php:697
 msgid "No payment intent in reader event."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:662
+#: includes/Server/Stripe_Server_Provider.php:704
 msgid "Event type not handled."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:671
+#: includes/Server/Stripe_Server_Provider.php:713
 msgid "Unknown POS payment."
 msgstr ""
 
-#: includes/Server/Stripe_Server_Provider.php:675
+#: includes/Server/Stripe_Server_Provider.php:717
 msgid "Stripe payment mode mismatch."
 msgstr ""
 
-#: includes/StripeTerminalService.php:677
-#: includes/StripeTerminalService.php:1122
+#: includes/Settings.php:71
+msgid "Stripe Terminal live mode needs an HTTPS site address"
+msgstr ""
+
+#: includes/StripeTerminalService.php:824
+#: includes/StripeTerminalService.php:1269
 msgid "This payment is now handled by WooCommerce POS Pro; reopen the order from the POS."
 msgstr ""
 
 #. translators: 1: Payment intent ID, 2: charge ID.
-#: includes/StripeTerminalService.php:1258
+#: includes/StripeTerminalService.php:1406
 #, php-format
 msgid "Stripe Terminal payment detected via manual check. Payment Intent: %1$s, Charge: %2$s. Order ready for processing."
 msgstr ""
 
 #. translators: 1: Payment intent ID, 2: charge ID.
-#: includes/StripeTerminalService.php:1439
+#: includes/StripeTerminalService.php:1588
 #, php-format
 msgid "Stripe Terminal payment detected via webhook. Payment Intent: %1$s, Charge: %2$s. Order ready for processing."
 msgstr ""
 
-#: includes/StripeTerminalService.php:1492
+#: includes/StripeTerminalService.php:1641
 msgid "Payment failed via Stripe Terminal."
 msgstr ""
 
-#: includes/Utils/TipReconciler.php:60
+#: includes/Utils/TipReconciler.php:62
 msgid "Tip"
 msgstr ""
 
 #. translators: 1: tip amount, 2: payment currency, 3: Payment Intent ID.
-#: includes/Utils/TipReconciler.php:73
+#: includes/Utils/TipReconciler.php:75
 #, php-format
 msgid "Stripe Terminal: on-reader tip of %1$s %2$s added (Payment Intent %3$s)."
 msgstr ""
 
-#: stripe-terminal-for-woocommerce.php:72
-msgid "Stripe Terminal for WooCommerce needs WooCommerce POS Pro 2.0.0 or newer."
+#. translators: %s: the WooCommerce POS Pro version this extension requires.
+#: stripe-terminal-for-woocommerce.php:73
+#, php-format
+msgid "Stripe Terminal for WooCommerce needs WooCommerce POS Pro %s or newer."
 msgstr ""

@@ -9,7 +9,7 @@ namespace WCPOS\WooCommercePOS\StripeTerminal\Server;
 
 use WCPOS\WooCommercePOS\StripeTerminal\Settings;
 
-/** Write-only bridge to Free's payment-gateway settings. */
+/** Write-only bridge to Free's payment-gateway settings, through Pro's reader-settings writer. */
 final class Pos_Reader_Settings {
 	/**
 	 * Mirror reader settings without changing other gateway settings.
@@ -22,22 +22,17 @@ final class Pos_Reader_Settings {
 			return;
 		}
 		$default = (string) ( $settings['default_reader'] ?? '' );
-		$values  = array(
-			'default_reader'  => $default,
-			'allowed_readers' => array_values(
-				array_filter(
-					(array) ( $settings['allowed_readers'] ?? array() ),
-					static function ( $reader ): bool {
-						return is_string( $reader ) && '' !== $reader;
-					}
-				)
+		// Pro's writer merges these into Free's gateway settings through its section, which drops
+		// empty and non-string reader ids and leaves other gateways and keys alone.
+		wcpos_pro_save_reader_settings(
+			Settings::GATEWAY_ID,
+			array(
+				'default_reader'  => $default,
+				'allowed_readers' => (array) ( $settings['allowed_readers'] ?? array() ),
+				'lock_to_default' => '' !== $default && 'yes' === ( $settings['lock_to_default'] ?? 'no' ),
 			),
-			'lock_to_default' => '' !== $default && 'yes' === ( $settings['lock_to_default'] ?? 'no' ),
+			$overwrite
 		);
-		$pos     = get_option( 'woocommerce_pos_settings_payment_gateways', array() );
-		$current = $pos['gateways'][ Settings::GATEWAY_ID ] ?? array();
-		$pos['gateways'][ Settings::GATEWAY_ID ] = $overwrite ? array_replace( $current, $values ) : $current + $values;
-		update_option( 'woocommerce_pos_settings_payment_gateways', $pos );
 	}
 
 	/** Seed missing POS settings once on upgrade, only with Pro present. */

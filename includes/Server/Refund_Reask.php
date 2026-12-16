@@ -92,6 +92,9 @@ final class Refund_Reask {
 			// Stripe dashboard, as Pro's own give-up says.
 			return;
 		}
+		if ( 'live' === (string) ( $request['mode'] ?? '' ) && Settings::refuse_live_mode( 'refund re-ask' ) ) {
+			return;
+		}
 		$api_key = Settings::get_api_key_for_mode( (string) ( $request['mode'] ?? '' ) );
 		if ( '' === $api_key ) {
 			// Nothing can be sent without that mode's key; the sweep's give-up tells staff.

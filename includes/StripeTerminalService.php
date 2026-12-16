@@ -9,6 +9,7 @@ namespace WCPOS\WooCommercePOS\StripeTerminal;
 
 use Exception;
 use WC_Order;
+use WCPOS\WooCommercePOS\Payments\Contract\Ledger;
 use WCPOS\WooCommercePOS\StripeTerminal\Abstracts\StripeErrorHandler;
 use WCPOS\WooCommercePOS\StripeTerminal\Utils\CurrencyConverter;
 use WCPOS\WooCommercePOS\StripeTerminal\Utils\TipClaimBusyException;
@@ -25,6 +26,9 @@ class StripeTerminalService {
 	 * An array, so a location literally named like any marker string can never collide with it.
 	 */
 	private const LOCATION_NAME_UNKNOWN = array( 'unknown' => true );
+	private const INTENT_PARAMS_SNAPSHOT_PREFIX = 'stwc_pi_params_';
+	// Stripe keeps a key's result for at least 24 hours; replays must send the same params.
+	private const INTENT_PARAMS_SNAPSHOT_TTL = 86400;
 
 	use StripeErrorHandler;
 
@@ -132,7 +136,21 @@ class StripeTerminalService {
 
 			return $refund->toArray();
 		} catch ( Exception $e ) {
-			return $this->handle_stripe_exception( $e, 'refund_payment_error' );
+			$error = $this->handle_stripe_exception( $e, 'refund_payment_error' );
+			// Stripe sends idempotency and legacy rate-limit errors as a real 400, yet neither proves a
+			// refusal: an idempotency error means an earlier request under the key may have refunded.
+			if ( $e instanceof \Stripe\Exception\ApiErrorException
+				&& ! $e instanceof \Stripe\Exception\IdempotencyException
+				&& ! $e instanceof \Stripe\Exception\RateLimitException
+				&& $error instanceof WP_Error
+				&& is_int( $e->getHttpStatus() ) ) {
+				return new WP_Error(
+					$error->get_error_code(),
+					$error->get_error_message(),
+					array_merge( (array) $error->get_error_data(), array( 'http_status' => $e->getHttpStatus() ) )
+				);
+			}
+			return $error;
 		}
 	}
 
@@ -216,16 +234,22 @@ class StripeTerminalService {
 
 			$payment_intent = $this->timed(
 				'PaymentIntent::create',
-				function () use ( $amount, $currency, $payment_method_types, $description, $order_id ) {
-					return \Stripe\PaymentIntent::create(
-						array(
-							'amount'                       => $amount,
-							'currency'                     => $currency,
-							'allowed_payment_method_types' => $payment_method_types,
-							'description'                  => $description,
-							'metadata'                     => array( 'order_id' => $order_id ),
-						)
+				function () use ( $amount, $currency, $payment_method_types, $description, $order_id, $order ) {
+					$params = array(
+						'amount'                       => $amount,
+						'currency'                     => $currency,
+						'allowed_payment_method_types' => $payment_method_types,
+						'description'                  => $description,
+						'metadata'                     => array( 'order_id' => $order_id ),
 					);
+					$context = array(
+						'order_id'        => (int) $order_id,
+						'order'           => $order,
+						'metadata'        => $params['metadata'],
+						'idempotency_key' => null,
+						'path'            => 'legacy',
+					);
+					return \Stripe\PaymentIntent::create( $this->filter_intent_params( $params, $context ) );
 				}
 			);
 
@@ -286,9 +310,10 @@ class StripeTerminalService {
 	 * @param array  $metadata        POS payment and reader references.
 	 * @param string $idempotency_key Ledger row UUID.
 	 * @param bool   $interac         Include Interac for CAD.
+	 * @param array  $context         Caller's filter context: order_id, order, path.
 	 * @return array|WP_Error Intent or error.
 	 */
-	public function create_server_payment_intent( int $amount, string $currency, string $description, array $metadata, string $idempotency_key, bool $interac ) {
+	public function create_server_payment_intent( int $amount, string $currency, string $description, array $metadata, string $idempotency_key, bool $interac, array $context = array() ) {
 		try {
 			$currency_error = $this->assert_currency_supported( $currency );
 			if ( is_wp_error( $currency_error ) ) {
@@ -296,24 +321,101 @@ class StripeTerminalService {
 			}
 			$intent = $this->timed(
 				'create_server_payment_intent',
-				function () use ( $amount, $currency, $description, $metadata, $idempotency_key, $interac ) {
+				function () use ( $amount, $currency, $description, $metadata, $idempotency_key, $interac, $context ) {
+					$params = array(
+						'amount'                       => $amount,
+						'currency'                     => $currency,
+						'description'                  => $description,
+						'metadata'                     => $metadata,
+						'capture_method'               => 'automatic',
+						'allowed_payment_method_types' => $interac ? array( 'card_present', 'interac_present' ) : array( 'card_present' ),
+					);
+					$context += array(
+						'order_id' => (int) ( $metadata['order_id'] ?? 0 ),
+						'order'    => null,
+						'path'     => 'pos',
+					);
+					$context['order_id']        = (int) $context['order_id'];
+					$context['metadata']        = $metadata;
+					$context['idempotency_key'] = $idempotency_key;
 					return $this->get_stripe_client()->paymentIntents->create(
-						array(
-							'amount'                       => $amount,
-							'currency'                     => $currency,
-							'description'                  => $description,
-							'metadata'                     => $metadata,
-							'capture_method'               => 'automatic',
-							'allowed_payment_method_types' => $interac ? array( 'card_present', 'interac_present' ) : array( 'card_present' ),
-						),
+						$this->filter_intent_params( $params, $context ),
 						array( 'idempotency_key' => $idempotency_key )
 					);
 				}
 			);
 			return $intent->toArray();
 		} catch ( Exception $e ) {
+			if ( $e instanceof \Stripe\Exception\InvalidRequestException && ! $e instanceof \Stripe\Exception\RateLimitException && '' !== $idempotency_key && has_filter( 'stwc_server_payment_intent_params' ) ) {
+				// A validation refusal stores no result at Stripe, so the next try may run the filter again; a 429 is retried as-is.
+				delete_transient( self::INTENT_PARAMS_SNAPSHOT_PREFIX . md5( $idempotency_key ) );
+			}
 			return $this->handle_stripe_exception( $e, 'create_server_payment_intent_error' );
 		}
+	}
+
+	/**
+	 * Filter intent params once per key, preserving the current charge and reconciliation data.
+	 *
+	 * @param array $params  Original create params.
+	 * @param array $context Order, path and replay information.
+	 * @return array Params to send to Stripe.
+	 */
+	private function filter_intent_params( array $params, array $context ): array {
+		$key      = $context['idempotency_key'];
+		$snapshot = is_string( $key ) && '' !== $key && has_filter( 'stwc_server_payment_intent_params' ) ? self::INTENT_PARAMS_SNAPSHOT_PREFIX . md5( $key ) : null;
+		$filtered = $snapshot ? get_transient( $snapshot ) : false;
+		if ( ! is_array( $filtered ) ) {
+			try {
+				$filtered = apply_filters( 'stwc_server_payment_intent_params', $params, $context );
+			} catch ( \Throwable $e ) {
+				Logger::log( 'stwc_server_payment_intent_params: callback threw ' . get_class( $e ) . ': ' . $e->getMessage() );
+				$filtered = $params;
+			}
+			if ( ! is_array( $filtered ) ) {
+				Logger::log( 'stwc_server_payment_intent_params: ignored non-array result.' );
+				$filtered = $params;
+			}
+			if ( $snapshot ) {
+				set_transient( $snapshot, $filtered, self::INTENT_PARAMS_SNAPSHOT_TTL );
+			}
+		}
+		// The plugin never sets these unless listed in $params: idempotency_key goes as a request option, and Connect keys would misroute refunds.
+		foreach ( array( 'amount', 'currency', 'capture_method', 'allowed_payment_method_types', 'idempotency_key', 'transfer_data', 'application_fee_amount', 'on_behalf_of' ) as $key ) {
+			if ( array_key_exists( $key, $params ) && ( $filtered[ $key ] ?? null ) !== $params[ $key ] ) {
+				$filtered[ $key ] = $params[ $key ];
+				Logger::log( "Restored {$key} on {$context['path']}." );
+			} elseif ( ! array_key_exists( $key, $params ) && array_key_exists( $key, $filtered ) ) {
+				unset( $filtered[ $key ] );
+				Logger::log( "Removed {$key} on {$context['path']}." );
+			}
+		}
+		if ( is_array( $filtered['payment_method_options'] ?? null ) ) {
+			foreach ( $filtered['payment_method_options'] as $type => $options ) {
+				if ( is_array( $options ) && array_key_exists( 'capture_method', $options ) ) {
+					unset( $filtered['payment_method_options'][ $type ]['capture_method'] );
+					Logger::log( "Removed payment_method_options {$type} capture_method on {$context['path']}." );
+				}
+			}
+		}
+		if ( ! is_array( $filtered['metadata'] ?? null ) ) {
+			$filtered['metadata'] = $params['metadata'];
+			Logger::log( "Restored metadata on {$context['path']}." );
+		} else {
+			foreach ( $params['metadata'] as $key => $value ) {
+				if ( ! array_key_exists( $key, $filtered['metadata'] ) || $filtered['metadata'][ $key ] !== $value ) {
+					$filtered['metadata'][ $key ] = $value;
+					Logger::log( "Restored metadata {$key} on {$context['path']}." );
+				}
+			}
+			foreach ( array_keys( $filtered['metadata'] ) as $key ) {
+				if ( ( 'order_id' === $key || 0 === strpos( (string) $key, 'wcpos_' ) ) && ! array_key_exists( $key, $params['metadata'] ) ) {
+					unset( $filtered['metadata'][ $key ] );
+					Logger::log( "Removed metadata {$key} on {$context['path']}." );
+				}
+			}
+		}
+		return $filtered;
 	}
 
 	/**
@@ -472,18 +574,16 @@ class StripeTerminalService {
 	 *
 	 * Dispatches optimistically, then recovers busy or timed-out readers once.
 	 *
-	 * @param string $reader_id         The reader ID.
-	 * @param string $payment_intent_id The payment intent ID.
-	 * @param array  $process_config    Optional process configuration.
+	 * @param string         $reader_id         The reader ID.
+	 * @param string         $payment_intent_id The payment intent ID.
+	 * @param array          $process_config    Optional process configuration.
+	 * @param array|null     $payment_intent    The intent when already available, to avoid a retrieve.
+	 * @param \WC_Order|null $order             The WooCommerce order when known.
 	 *
 	 * @return array|WP_Error The updated reader data or error.
 	 */
-	public function process_payment_intent( string $reader_id, string $payment_intent_id, array $process_config = array() ) {
-		// Default process config.
-		$default_config = array(
-			'enable_customer_cancellation' => true,
-		);
-		$process_config = array_merge( $default_config, $process_config );
+	public function process_payment_intent( string $reader_id, string $payment_intent_id, array $process_config = array(), ?array $payment_intent = null, $order = null ) {
+		$process_config = $this->process_config_for( $reader_id, $payment_intent_id, $process_config, $payment_intent, $order );
 
 		// Dispatch first; reader retrieval is only needed to diagnose a conflict.
 		$result = $this->send_process_payment_intent( $reader_id, $payment_intent_id, $process_config );
@@ -528,6 +628,42 @@ class StripeTerminalService {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Prepare the reader config once, including for any internal retry.
+	 *
+	 * @param string         $reader_id         The reader ID.
+	 * @param string         $payment_intent_id The payment intent ID.
+	 * @param array          $process_config    Caller configuration.
+	 * @param array|null     $payment_intent    The intent when already available.
+	 * @param \WC_Order|null $order             The order when known.
+	 */
+	private function process_config_for( string $reader_id, string $payment_intent_id, array $process_config, ?array $payment_intent, $order ): array {
+		$config = array_merge( array( 'enable_customer_cancellation' => true ), $process_config );
+		// Only a params callback can set setup_future_usage; the plugin never sets it itself.
+		if ( null === $payment_intent && has_filter( 'stwc_server_payment_intent_params' ) ) {
+			$payment_intent = $this->retrieve_payment_intent( $payment_intent_id );
+			if ( is_wp_error( $payment_intent ) ) {
+				Logger::log( 'process_payment_intent: could not retrieve intent: ' . $payment_intent->get_error_message() );
+				$payment_intent = null;
+			}
+		}
+		if ( ! empty( $payment_intent['setup_future_usage'] ) && ! array_key_exists( 'allow_redisplay', $config ) ) {
+			// 'always' asserts consent to offer the card at future checkouts; only the site knows and can set it with the filter.
+			$config['allow_redisplay'] = 'limited';
+		}
+		try {
+			$filtered = apply_filters( 'stwc_process_payment_intent_config', $config, $payment_intent_id, $reader_id, $order );
+		} catch ( \Throwable $e ) {
+			Logger::log( 'stwc_process_payment_intent_config: callback threw ' . get_class( $e ) . ': ' . $e->getMessage() );
+			return $config;
+		}
+		if ( ! is_array( $filtered ) ) {
+			Logger::log( 'stwc_process_payment_intent_config: ignored non-array result.' );
+			return $config;
+		}
+		return $filtered;
 	}
 
 	/**
@@ -1239,7 +1375,8 @@ class StripeTerminalService {
 			}
 
 			if ( $latest_charge && $latest_charge->paid && 'succeeded' === $payment_intent->status ) {
-				$order = OrderCompletion::reload_order( $order );
+				// Storage's copy, past this request's caches; Free throws for an order it cannot read.
+				$order = Ledger::instance()->fresh( (int) $order->get_id() );
 			}
 
 				// If we found a fully succeeded PaymentIntent and charge but the order isn't paid yet, save metadata.
@@ -1359,8 +1496,9 @@ class StripeTerminalService {
 			// Update order from payment intent.
 			$this->update_order_from_payment_intent( $order, $payment_intent );
 
-			// Complete the payment.
-		OrderCompletion::complete( $order, $payment_intent->id );
+			// Complete the payment through Pro's host step; an order storage cannot read throws to the
+			// catch in handle_webhook().
+		wcpos_pro_complete_order( (int) $order->get_id(), Settings::GATEWAY_ID, Settings::get_gateway_title(), (string) $payment_intent->id );
 
 		return array(
 			'success'  => true,

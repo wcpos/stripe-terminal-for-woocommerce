@@ -2,12 +2,12 @@
 /**
  * Plugin Name: Stripe Terminal for WooCommerce
  * Description: Adds Stripe Terminal support to WooCommerce for in-person payments.
- * Version:     2.0.1
+ * Version:     2.0.4
  * Author:      kilbot
  * Author URI:  https://kilbot.com/
  * Update URI:  https://github.com/wcpos/stripe-terminal-for-woocommerce
  * License:     GPL v3 or later
- * Text Domain: stripe-terminal-for-woocommerce.
+ * Text Domain: stripe-terminal-for-woocommerce
  *
  * Requires at least: 5.2
  * Requires PHP:      7.4
@@ -23,7 +23,7 @@ if ( ! \defined( 'ABSPATH' ) ) {
 }
 
 // Define constants.
-\define( 'STWC_VERSION', '2.0.1' );
+\define( 'STWC_VERSION', '2.0.4' );
 \define( 'STWC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 \define( 'STWC_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
@@ -69,7 +69,8 @@ function init(): void {
 		add_action(
 			'admin_notices',
 			static function (): void {
-				echo '<div class="notice notice-error"><p>' . esc_html__( 'Stripe Terminal for WooCommerce needs WooCommerce POS Pro 2.0.0 or newer.', 'stripe-terminal-for-woocommerce' ) . '</p></div>';
+				/* translators: %s: the WooCommerce POS Pro version this extension requires. */
+				echo '<div class="notice notice-error"><p>' . esc_html( sprintf( __( 'Stripe Terminal for WooCommerce needs WooCommerce POS Pro %s or newer.', 'stripe-terminal-for-woocommerce' ), Server\Registration::REQUIRED_PRO_VERSION ) ) . '</p></div>';
 			}
 		);
 		return;

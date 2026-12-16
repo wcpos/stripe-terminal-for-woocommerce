@@ -8,7 +8,7 @@ permissions:
 jobs:
   auto-merge:
     if: github.actor == 'dependabot[bot]'
-    uses: wcpos/.github/.github/workflows/dependabot-auto-merge.yml@main
+    uses: wcpos/.github/.github/workflows/dependabot-auto-merge.yml@640d5496628fbc88f8f5711ba0ed7fb2793f7179 # v1.0.0
     secrets:
       PROJECT_BOT_APP_ID: ${{ secrets.PROJECT_BOT_APP_ID }}
       PROJECT_BOT_PRIVATE_KEY: ${{ secrets.PROJECT_BOT_PRIVATE_KEY }}

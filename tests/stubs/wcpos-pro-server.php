@@ -290,7 +290,37 @@ namespace WCPOS\WooCommercePOS\Payments\Contract {
 				self::$locked[] = $order_id;
 				return $callback();
 			}
+			/**
+			 * Order ids released, in order.
+			 *
+			 * @var int[]
+			 */
+			public static $released = array();
+			/**
+			 * Take the lock, or refuse as Free does after its wait.
+			 *
+			 * @param int $order_id Order id.
+			 */
+			public function acquire( int $order_id ): bool {
+				if ( in_array( $order_id, self::$refuse, true ) ) {
+					return false;
+				}
+				self::$locked[] = $order_id;
+				return true;
+			}
+			/**
+			 * Release the lock.
+			 *
+			 * @param int $order_id Order id.
+			 */
+			public function release( int $order_id ): void {
+				self::$released[] = $order_id;
+			}
 		}
+	}
+	if ( ! class_exists( Ledger_Persistence_Exception::class ) ) {
+		/** Test double for Free's exception for an order that cannot be read. */
+		final class Ledger_Persistence_Exception extends \RuntimeException {}
 	}
 	if ( ! class_exists( Ledger::class ) ) {
 		/** Test double for Free's ledger: tests set the rows it answers with. */
@@ -314,6 +344,85 @@ namespace WCPOS\WooCommercePOS\Payments\Contract {
 			public function read( $order ): array {
 				return self::$rows;
 			}
+			/**
+			 * What storage holds, by test: a callable fn( int $id ) answering the storage copy. Unset, the
+			 * storage read is wc_get_order().
+			 *
+			 * @var callable|null
+			 */
+			public static $storage = null;
+			/**
+			 * The order as storage holds it, past this request's caches; throws, as Free does, when it
+			 * cannot be read.
+			 *
+			 * @param int $id Order id.
+			 * @throws Ledger_Persistence_Exception When the order cannot be read.
+			 */
+			public function fresh( int $id ) {
+				$order = null !== self::$storage ? ( self::$storage )( $id ) : wc_get_order( $id );
+				if ( ! is_object( $order ) ) {
+					throw new Ledger_Persistence_Exception( 'WCPOS order could not be read.' );
+				}
+				return $order;
+			}
+		}
+	}
+}
+
+namespace {
+	if ( ! function_exists( 'wcpos_pro_complete_order' ) ) {
+		/**
+		 * Test double for Pro 2.0.9's host step (Order_Completion::complete()), in its order: the order
+		 * lock (an id in Order_Lock::$refuse answers 'busy'), the storage read (Ledger::fresh(), which
+		 * throws for an order it cannot read), the paid check, prepare (a WP_Error saves and stops), the
+		 * claim, payment_complete(), the release. Each call is recorded in $GLOBALS['stwc_complete_order_calls'].
+		 *
+		 * @param int           $order_id       Order ID.
+		 * @param string        $gateway_id     Gateway claimed onto the order.
+		 * @param string        $title          Payment method title to claim with.
+		 * @param string        $transaction_id Passed to payment_complete().
+		 * @param callable|null $prepare        Prepare callback.
+		 */
+		function wcpos_pro_complete_order( int $order_id, string $gateway_id, string $title, string $transaction_id, ?callable $prepare = null ) {
+			$GLOBALS['stwc_complete_order_calls'][] = array( $order_id, $gateway_id, $title, $transaction_id );
+			$lock = \WCPOS\WooCommercePOS\Payments\Contract\Order_Lock::instance();
+			if ( ! $lock->acquire( $order_id ) ) {
+				return 'busy';
+			}
+			try {
+				$order = \WCPOS\WooCommercePOS\Payments\Contract\Ledger::instance()->fresh( $order_id );
+				if ( $order->is_paid() ) {
+					return 'already_paid';
+				}
+				if ( null !== $prepare ) {
+					$prepared = $prepare( $order );
+					if ( is_wp_error( $prepared ) ) {
+						$order->save();
+						return $prepared;
+					}
+				}
+				if ( $gateway_id !== $order->get_payment_method() || '' === $order->get_payment_method_title() ) {
+					$order->set_payment_method( $gateway_id );
+					$order->set_payment_method_title( $title );
+				}
+				$order->payment_complete( $transaction_id );
+				return 'completed';
+			} finally {
+				$lock->release( $order_id );
+			}
+		}
+	}
+	if ( ! function_exists( 'wcpos_pro_save_reader_settings' ) ) {
+		/**
+		 * Test double for Pro 2.0.9's reader-settings writer (Reader_Curation::save()): each call is
+		 * recorded in $GLOBALS['stwc_reader_saves'].
+		 *
+		 * @param string $gateway_id Gateway ID.
+		 * @param array  $values     Reader choices.
+		 * @param bool   $overwrite  Replace stored choices, or fill only missing ones.
+		 */
+		function wcpos_pro_save_reader_settings( string $gateway_id, array $values, bool $overwrite = true ): void {
+			$GLOBALS['stwc_reader_saves'][] = array( $gateway_id, $values, $overwrite );
 		}
 	}
 }

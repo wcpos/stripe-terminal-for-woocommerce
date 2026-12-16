@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.0.4
+
+### Added
+
+- New developer filter `stwc_process_payment_intent_config`, applied last to the `process_config` the plugin sends when it hands a PaymentIntent to a smart reader (the POS and the Legacy tab order-pay panel). Its context is the PaymentIntent ID, the reader ID and the order. A store can use it to send `allow_redisplay => 'always'` where the customer agreed to see the saved card offered at future checkouts. A callback that throws or returns something other than an array is ignored. The README has an example. (#258)
+
+### Fixed
+
+- A PaymentIntent that saves the card (`setup_future_usage` added through `stwc_server_payment_intent_params`) no longer fails on smart readers with "You must specify allow_redisplay as always or limited". The plugin now sends `allow_redisplay => 'limited'` for such an intent unless the store sets its own value. Payments that do not save a card send exactly what they sent in 2.0.3. (#258)
+
+## 2.0.3
+
+### Added
+
+- New developer filter `stwc_server_payment_intent_params`, applied before every PaymentIntent the plugin creates for a POS sale: smart readers, the app's Bluetooth readers and Tap to Pay, and the Legacy tab order-pay panel (Phone Order included). A store can use it to add Stripe parameters such as `customer` and `setup_future_usage`, for example to sign a customer up to a membership at the till. The filter cannot change the charge: the plugin keeps its own amount, currency, capture method, payment method types and metadata keys, removes `transfer_data`, `application_fee_amount`, `on_behalf_of` and `idempotency_key` if a callback adds them, and logs each change. A callback that throws or returns something other than an array is ignored. A POS retry reuses the first filtered parameters for 24 hours. The README has the details and an example. (#250)
+
+### Changed
+
+- When Stripe refuses a refund from the POS and its answer proves no money went back (for example, the payment is not found, the card was declined or the request is invalid), the refund error now carries Stripe's own HTTP status, so WooCommerce POS Pro can offer the cashier a refund by another method. Answers that leave any doubt carry no status: an idempotency or rate-limit error, a lock timeout, or a refusal because the charge was already refunded or is disputed. The refund still fails as before, and a refund Stripe did not answer still stays pending and is asked again. Until Pro offers that fallback, nothing changes at the till. (#256)
+
+## 2.0.2
+
+### Fixed
+
+- On some hosts the plugin could switch a live store to Test Mode by itself when an admin page loaded without HTTPS, and nothing was logged. It no longer changes the mode. If the site address is not https://, live payments are refused with the message "Stripe Terminal live mode needs an HTTPS site address" and a line in the WooCommerce log. If Test Mode was turned on without you, untick it and save. A store behind a proxy whose WordPress Address still says http:// must change it to https:// before taking live payments. (#241)
+- The WooCommerce log no longer fills with "No API key found in settings" on every request when the current mode has no key. The line is logged only when a Stripe action is attempted. (#239)
+- When Stripe definitely refuses to start a smart-reader payment (for example, the reader is offline or busy with another payment), the till now shows Stripe's message straight away. Before, it showed "Can't reach the store" and kept retrying for five minutes. A payment that may still be live on the reader is handled as before. (#235)
+
+### Changed
+
+- The reader actions behind the order-pay page are tied to the order on screen: Cancel and Confirm act only on a payment Stripe has recorded for that order, Cancel clears a reader only when it is working on that same payment, and reading a reader's status without an order needs the store-management permission. Nothing changes for cashiers. (#229)
+
 ## 2.0.1
 
 ### Changed

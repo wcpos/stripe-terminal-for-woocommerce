@@ -9,7 +9,7 @@
 
 namespace WCPOS\WooCommercePOS\StripeTerminal\Utils;
 
-use WCPOS\WooCommercePOS\StripeTerminal\OrderCompletion;
+use WCPOS\WooCommercePOS\Payments\Contract\Ledger;
 use WCPOS\WooCommercePOS\StripeTerminal\PaymentLock;
 
 /**
@@ -36,7 +36,9 @@ class TipReconciler {
 			throw new TipClaimBusyException( esc_html__( 'Payment is processing, please try again.', 'stripe-terminal-for-woocommerce' ) );
 		}
 		try {
-			$order = OrderCompletion::reload_order( $order );
+			// Storage's copy, past this request's caches. Free throws for an order it cannot read; the
+			// callers' catches answer it, and the tip claim is released below.
+			$order = Ledger::instance()->fresh( $order_id );
 			self::add_tip_under_lock( $order, $payment_intent );
 		} finally {
 			PaymentLock::release( $order_id, 'reconcile_tip' );
