@@ -310,7 +310,7 @@ class StripeTerminalService {
 	 * @param array  $metadata        POS payment and reader references.
 	 * @param string $idempotency_key Ledger row UUID.
 	 * @param bool   $interac         Include Interac for CAD.
-	 * @param array  $context         Caller's filter context: order_id, order, path.
+	 * @param array  $context         Caller's filter context: order_id, order, path; `moto` true keys the card in on the reader (a `card` intent, whatever the currency).
 	 * @return array|WP_Error Intent or error.
 	 */
 	public function create_server_payment_intent( int $amount, string $currency, string $description, array $metadata, string $idempotency_key, bool $interac, array $context = array() ) {
@@ -328,7 +328,7 @@ class StripeTerminalService {
 						'description'                  => $description,
 						'metadata'                     => $metadata,
 						'capture_method'               => 'automatic',
-						'allowed_payment_method_types' => $interac ? array( 'card_present', 'interac_present' ) : array( 'card_present' ),
+						'allowed_payment_method_types' => ! empty( $context['moto'] ) ? array( 'card' ) : ( $interac ? array( 'card_present', 'interac_present' ) : array( 'card_present' ) ),
 					);
 					$context += array(
 						'order_id' => (int) ( $metadata['order_id'] ?? 0 ),
