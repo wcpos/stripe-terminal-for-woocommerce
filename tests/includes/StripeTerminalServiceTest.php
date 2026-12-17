@@ -1664,6 +1664,69 @@ class StripeTerminalServiceTest extends TestCase {
 	}
 
 	/**
+	 * Stripe's answer to a process call carrying an unknown parameter.
+	 *
+	 * @param string $param The parameter Stripe did not recognise.
+	 */
+	private function unknown_parameter_response( string $param ): array {
+		return array(
+			'body'   => array(
+				'error' => array(
+					'type'    => 'invalid_request_error',
+					'code'    => 'parameter_unknown',
+					'param'   => $param,
+					'message' => 'Received unknown parameter: ' . $param,
+				),
+			),
+			'status' => 400,
+		);
+	}
+
+	/**
+	 * An account without MOTO access refuses process_config[moto]: the cashier gets one plain message.
+	 */
+	public function test_process_payment_intent_maps_moto_not_enabled(): void {
+		$service = new StripeTerminalService( 'sk_test_fake_key_123' );
+		$client  = $this->install_fake_stripe_client( array( $this->unknown_parameter_response( 'process_config[moto]' ) ) );
+
+		$result = $service->process_payment_intent( 'tmr_fake_reader', 'pi_fake_intent', array( 'moto' => true ) );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'stripe_error', $result->get_error_code() );
+		$this->assertSame(
+			'Phone orders (MOTO) are not enabled on this Stripe account. Ask Stripe support to turn on MOTO payments, then try again.',
+			$result->get_error_message()
+		);
+		$data = $result->get_error_data();
+		$this->assertSame( 'stripe_moto_not_enabled', $data['stripe_code'] );
+		$this->assertSame( 400, $data['status'] );
+		$this->assertSame( 'process_config[moto]', $data['param'] );
+		$this->assertSame( 'process_payment_intent_error', $data['context'] );
+		$this->assertArrayHasKey( 'request_id', $data );
+		$this->assertCount( 1, $client->requests );
+		$this->assertStringEndsWith( '/terminal/readers/tmr_fake_reader/process_payment_intent', $client->requests[0]['url'] );
+	}
+
+	/**
+	 * Any other unknown parameter keeps Stripe's own message and code.
+	 */
+	public function test_process_payment_intent_keeps_other_unknown_parameters(): void {
+		$service = new StripeTerminalService( 'sk_test_fake_key_123' );
+		$client  = $this->install_fake_stripe_client( array( $this->unknown_parameter_response( 'process_config[skip_tipping]' ) ) );
+
+		$result = $service->process_payment_intent( 'tmr_fake_reader', 'pi_fake_intent', array( 'skip_tipping' => true ) );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'stripe_error', $result->get_error_code() );
+		$this->assertSame( 'Received unknown parameter: process_config[skip_tipping]', $result->get_error_message() );
+		$data = $result->get_error_data();
+		$this->assertSame( 'parameter_unknown', $data['stripe_code'] );
+		$this->assertSame( 400, $data['status'] );
+		$this->assertSame( 'process_config[skip_tipping]', $data['param'] );
+		$this->assertCount( 1, $client->requests );
+	}
+
+	/**
 	 * Test process_payment_intent preserves an in-progress action for a different intent.
 	 */
 	public function test_process_payment_intent_returns_busy_for_different_in_progress_action(): void {

@@ -433,4 +433,64 @@ class StripeServerProviderMotoTest extends ServerTestCase {
 		$this->assertStringEndsWith( '/payment_intents/pi_test/cancel', $this->http->requests[5]['url'] );
 		$this->assertCount( 6, $this->http->requests );
 	}
+
+	/** Stripe's answer when the account has no MOTO access: process_config[moto] is an unknown parameter. */
+	private function moto_not_enabled(): array {
+		return array(
+			'body'   => array(
+				'error' => array(
+					'type'    => 'invalid_request_error',
+					'code'    => 'parameter_unknown',
+					'param'   => 'process_config[moto]',
+					'message' => 'Received unknown parameter: process_config[moto]',
+				),
+			),
+			'status' => 400,
+		);
+	}
+
+	/** The account cannot take MOTO: once the intent is cancelled the refusal is definite, with a plain message. */
+	public function test_moto_not_enabled_dispatch_answers_400_once_cancelled(): void {
+		$this->order( false );
+		$provider = $this->provider(
+			array(
+				$this->ok( $this->intent() ),
+				$this->reader( 'stripe_s700' ),
+				$this->moto_not_enabled(),
+				$this->ok( array( 'id' => 'tmr_test', 'action' => null ) ),
+				$this->ok( $this->intent() ),
+				$this->ok( $this->intent( array( 'status' => 'canceled' ) ) ),
+			)
+		);
+		$error = $provider->create_reader_action( $this->moto_row(), 'tmr_test' );
+		$this->assert_provider_error( $error, 'stripe_moto_not_enabled', 400 );
+		$this->assertSame(
+			'Phone orders (MOTO) are not enabled on this Stripe account. Ask Stripe support to turn on MOTO payments, then try again.',
+			$error->get_error_message()
+		);
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 6, $this->http->requests );
+		$this->assertStringEndsWith( '/terminal/readers/tmr_test/process_payment_intent', $this->http->requests[2]['url'] );
+		$this->assertStringEndsWith( '/payment_intents/pi_test/cancel', $this->http->requests[5]['url'] );
+	}
+
+	/** Without a confirmed cancel the intent may still be paid: the leg keeps the 502. */
+	public function test_moto_not_enabled_dispatch_whose_cancel_did_not_land_keeps_502(): void {
+		$this->order( false );
+		$provider = $this->provider(
+			array(
+				$this->ok( $this->intent() ),
+				$this->reader( 'stripe_s700' ),
+				$this->moto_not_enabled(),
+				$this->ok( array( 'id' => 'tmr_test', 'action' => null ) ),
+				$this->ok( $this->intent() ),
+				\Stripe\Exception\ApiConnectionException::factory( 'Connection lost' ),
+			)
+		);
+		$error = $provider->create_reader_action( $this->moto_row(), 'tmr_test' );
+		$this->assert_provider_error( $error, 'stripe_moto_not_enabled' );
+		$this->assertArrayNotHasKey( 'indeterminate', $error->get_error_data() );
+		$this->assertCount( 6, $this->http->requests );
+		$this->assertStringEndsWith( '/payment_intents/pi_test/cancel', $this->http->requests[5]['url'] );
+	}
 }

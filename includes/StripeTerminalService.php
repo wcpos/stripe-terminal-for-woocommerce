@@ -694,7 +694,18 @@ class StripeTerminalService {
 
 			return $reader->toArray();
 		} catch ( Exception $e ) {
-			return $this->handle_stripe_exception( $e, 'process_payment_intent_error' );
+			$error = $this->handle_stripe_exception( $e, 'process_payment_intent_error' );
+			$data  = is_wp_error( $error ) ? (array) $error->get_error_data() : array();
+			// Stripe answers an account without MOTO access as if the moto parameter did not exist.
+			if ( 'parameter_unknown' === ( $data['stripe_code'] ?? null ) && 'process_config[moto]' === ( $data['param'] ?? null ) ) {
+				$data['stripe_code'] = 'stripe_moto_not_enabled';
+				return new WP_Error(
+					'stripe_error',
+					__( 'Phone orders (MOTO) are not enabled on this Stripe account. Ask Stripe support to turn on MOTO payments, then try again.', 'stripe-terminal-for-woocommerce' ),
+					$data
+				);
+			}
+			return $error;
 		}
 	}
 
