@@ -153,7 +153,7 @@ jobs:
     # see pro-checks-skipped.
     if: github.actor != 'dependabot[bot]'
     needs: php-lint
-    uses: wcpos/.github/.github/workflows/extension-conformance.yml@640d5496628fbc88f8f5711ba0ed7fb2793f7179 # v1.0.0
+    uses: wcpos/.github/.github/workflows/extension-conformance.yml@028a816269129a435446adb7b7f0a58e4d944cf0 # v1.0.1
     secrets:
       WCPOS_BOT_PRIVATE_KEY: ${{ secrets.WCPOS_BOT_PRIVATE_KEY }}
 
@@ -217,7 +217,7 @@ jobs:
       # scoped to contents:read on the private Pro repo.
       - name: Read-only Pro token
         id: pro-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.WCPOS_BOT_APP_ID }}
           private-key: ${{ secrets.WCPOS_BOT_PRIVATE_KEY }}
